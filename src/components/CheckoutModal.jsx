@@ -266,8 +266,8 @@ const CheckoutModal = ({ isOpen, onClose, onPurchaseSubmit, user }) => {
                   ))}
                 </div>
 
-                <p className="shrink-0 px-4 py-3 text-[10px] text-center text-zinc-600 border-t border-white/5">
-                  🔒 Pay via MTN Mobile Money · Tokens credited instantly
+                <p className="shrink-0 px-4 py-3 text-[10px] text-center text-zinc-500 border-t border-white/5 leading-normal">
+                  🔒 MTN Mobile Money · Tokens unlock simulation features · Non-refundable · For entertainment use only
                 </p>
               </>
             )}

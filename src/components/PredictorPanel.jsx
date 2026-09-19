@@ -288,6 +288,9 @@ const PredictorPanel = ({
             >
               {prediction}
             </p>
+            <p className="text-[9px] text-zinc-500 font-medium mt-1">
+              ⚡ Probability simulation notice: outcomes are random & non-guaranteed
+            </p>
           </motion.div>
         ) : (
           <motion.div

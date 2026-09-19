@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Volume2, VolumeX, Plus, ShieldCheck, Brain, Clock, LogOut, User, CheckCircle2, AlertCircle, Info, LayoutDashboard } from 'lucide-react';
+import { Volume2, VolumeX, Plus, ShieldCheck, ShieldAlert, Brain, Clock, LogOut, User, CheckCircle2, AlertCircle, Info, LayoutDashboard } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import Coin from './components/Coin';
@@ -8,6 +8,7 @@ import CheckoutModal from './components/CheckoutModal';
 import AuthModal, { emailToPhone } from './components/AuthModal';
 import AdminDashboard from './components/AdminDashboard';
 import UserProfileModal from './components/UserProfileModal';
+import DisclaimerModal from './components/DisclaimerModal';
 import { playFlipSound, playWinSound, playLossSound } from './utils/sounds';
 import { supabase, isSupabaseConfigured } from './config/supabase';
 
@@ -61,7 +62,7 @@ const LoadingScreen = () => (
 );
 
 // ── Login wall (shown when not authenticated) ─────────────────
-const LoginWall = ({ onOpenAuth }) => (
+const LoginWall = ({ onOpenAuth, onOpenDisclaimer }) => (
   <div className="app-shell h-dvh w-full flex flex-col items-center justify-center px-6 text-center gap-6">
     <div className="space-y-3">
       <div className="w-16 h-16 rounded-2xl bg-blue-500/15 border border-blue-500/20 flex items-center justify-center mx-auto">
@@ -82,9 +83,21 @@ const LoginWall = ({ onOpenAuth }) => (
       Sign In / Sign Up
     </button>
 
-    <p className="text-[11px] text-zinc-600">
-      📱 No email needed · Use your phone number
-    </p>
+    <div className="space-y-2">
+      <p className="text-[11px] text-zinc-600">
+        📱 No email needed · Use your phone number
+      </p>
+      {onOpenDisclaimer && (
+        <button
+          type="button"
+          onClick={onOpenDisclaimer}
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-400 underline underline-offset-2 transition-colors"
+        >
+          <ShieldAlert size={12} className="text-amber-500/80" />
+          <span>Legal & Risk Disclaimer (18+)</span>
+        </button>
+      )}
+    </div>
   </div>
 );
 
@@ -99,6 +112,7 @@ const App = () => {
   const [showCheckout, setShowCheckout] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
 
   // Connected per-platform accounts map (e.g. { '1win.com': '8492014', 'SportyBet': '0241234567' })
   const [connectedAccounts, setConnectedAccounts] = useState({});
@@ -358,11 +372,18 @@ const App = () => {
     return (
       <div className="app-shell h-dvh w-full text-white">
         <ToastContainer toasts={toasts} />
-        <LoginWall onOpenAuth={() => setShowAuth(true)} />
+        <LoginWall
+          onOpenAuth={() => setShowAuth(true)}
+          onOpenDisclaimer={() => setShowDisclaimer(true)}
+        />
         <AuthModal
           isOpen={showAuth}
           onClose={() => setShowAuth(false)}
           onAuthSuccess={handleAuthSuccess}
+        />
+        <DisclaimerModal
+          isOpen={showDisclaimer}
+          onClose={() => setShowDisclaimer(false)}
         />
       </div>
     );
@@ -490,10 +511,21 @@ const App = () => {
               )}
             </div>
 
-            <p className="flex items-center justify-center gap-1.5 text-[10px] text-zinc-600 font-medium pt-1 pb-2">
-              <ShieldCheck size={11} className="text-zinc-700 shrink-0" />
-              For entertainment purposes only
-            </p>
+            {/* Footer Legal & Disclaimer banner */}
+            <div className="pt-1 pb-2 flex flex-col items-center gap-1.5 text-[10px] text-zinc-500">
+              <div className="flex items-center justify-center gap-1.5 font-medium">
+                <ShieldCheck size={12} className="text-zinc-500 shrink-0" />
+                <span>For entertainment & simulation purposes only</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDisclaimer(true)}
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-400 hover:text-amber-400 underline underline-offset-2 transition-colors"
+              >
+                <ShieldAlert size={11} className="text-amber-500/90" />
+                <span>Read Full Legal & Risk Disclaimer (18+)</span>
+              </button>
+            </div>
           </div>
         </section>
       </main>
@@ -503,6 +535,11 @@ const App = () => {
         onClose={() => setShowCheckout(false)}
         onPurchaseSubmit={handlePurchaseSubmit}
         user={user}
+      />
+
+      <DisclaimerModal
+        isOpen={showDisclaimer}
+        onClose={() => setShowDisclaimer(false)}
       />
 
       <AnimatePresence>
