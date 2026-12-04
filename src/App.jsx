@@ -238,15 +238,6 @@ const App = () => {
     return () => subscription.unsubscribe();
   }, [syncCloudCredits]);
 
-  const updateCloudCredits = useCallback(async (newCredits) => {
-    if (!supabase || !userRef.current) return;
-    const { error } = await supabase
-      .from('profiles')
-      .update({ credits: newCredits, updated_at: new Date().toISOString() })
-      .eq('id', userRef.current.id);
-    if (error) console.error('Failed to sync credits:', error.message);
-  }, []);
-
   // ── Save connected account for a specific platform ───────────
   const handleConnectAccount = useCallback(async (platform, accountId) => {
     if (!userRef.current) return false;
@@ -312,14 +303,24 @@ const App = () => {
     addToast(`⚡ Payment confirmed! +${addedTokens} tokens added to your balance.`, 'success', 5500);
   }, [addToast, syncCloudCredits]);
 
-  // ── Predict handlers ──────────────────────────────────────────
+  // ── Predict handlers (atomic server-side credit deduction via consume_credit RPC) ──
   const handleStartPredict = useCallback(async () => {
     if (creditsRef.current < 1) return false;
-    const newCredits = creditsRef.current - 1;
-    setCredits(newCredits);
-    await updateCloudCredits(newCredits);
+    if (!supabase || !userRef.current) return false;
+
+    const { data, error } = await supabase.rpc('consume_credit');
+    if (error) {
+      console.error('Failed to consume credit:', error.message);
+      addToast('Could not verify token balance. Please try again.', 'error');
+      return false;
+    }
+    if (!data?.ok) {
+      if (typeof data?.credits === 'number') setCredits(data.credits);
+      return false;
+    }
+    setCredits(data.credits);
     return true;
-  }, [updateCloudCredits]);
+  }, [addToast]);
 
   const handlePredictionTrigger = useCallback((predictedSide) => {
     if (isSpinning) return;

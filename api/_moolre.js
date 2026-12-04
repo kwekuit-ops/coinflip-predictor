@@ -169,8 +169,22 @@ export async function callMoolreStatus(externalRef) {
   }
 }
 
-export function setCors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+const ALLOWED_ORIGINS = new Set([
+  'https://www.flippcord.fun',
+  'https://flippcord.fun',
+  'https://probability-sim-app.vercel.app',
+]);
+
+export function setCors(req, res) {
+  const origin = req?.headers?.origin || '';
+  if (
+    ALLOWED_ORIGINS.has(origin) ||
+    /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+    /^https:\/\/coinflip-predictor-[a-z0-9-]+\.vercel\.app$/.test(origin)
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
 }

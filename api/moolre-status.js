@@ -7,7 +7,7 @@ import {
 } from './_moolre.js';
 
 export default async function handler(req, res) {
-  setCors(res);
+  setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, message: 'Method not allowed' });
@@ -83,100 +83,62 @@ export default async function handler(req, res) {
       }
 
       const moolreTxId = data.transactionid ? String(data.transactionid) : null;
+      const paidAmount = data.amount !== undefined && !Number.isNaN(Number(data.amount))
+        ? Number(data.amount)
+        : null;
 
-      // Preferred atomic path using service_role RPC (prevents race with webhook via FOR UPDATE lock)
-      if (supabaseAdmin) {
-        // Ensure the pending row exists before RPC
-        if (!existingTx) {
-          await supabaseAdmin.from('momo_transactions').insert({
-            tx_id: txKey,
-            external_ref: externalRef,
-            provider: 'moolre',
-            channel,
-            momo_phone: phone,
-            momo_name: `${channel} · Moolre`,
-            amount_ghs: amount,
-            tokens,
-            package_label: label,
-            user_id: user.id,
-            status: 'pending',
-          });
-        }
-
-        const { data: creditRes, error: rpcErr } = await supabaseAdmin.rpc(
-          'credit_moolre_transaction',
-          {
-            p_external_ref: externalRef,
-            p_moolre_tx_id: moolreTxId,
-          }
-        );
-
-        if (rpcErr) {
-          throw new Error('Payment confirmed, but crediting failed: ' + rpcErr.message);
-        }
-
-        return res.status(200).json({
-          ok: true,
-          txStatus: 'approved',
-          externalRef,
-          tokens: creditRes?.tokens ?? tokens,
-          credits: creditRes?.credits ?? 0,
-          moolreTransactionId: moolreTxId,
+      if (!supabaseAdmin) {
+        return res.status(500).json({
+          ok: false,
+          message: 'Server payment processor is missing SUPABASE_SERVICE_ROLE_KEY.',
         });
       }
 
-      // Fallback path if SUPABASE_SERVICE_ROLE_KEY is not set
-      const { error: insertErr } = await supabase.from('momo_transactions').insert({
-        tx_id: txKey,
-        external_ref: externalRef,
-        provider: 'moolre',
-        channel,
-        momo_phone: phone,
-        momo_name: `${channel} · Moolre`,
-        amount_ghs: amount,
-        tokens,
-        package_label: label,
-        user_id: user.id,
-        status: 'approved',
-      });
-
-      if (insertErr && insertErr.code === '23505') {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('credits')
-          .eq('id', user.id)
-          .single();
-
-        return res.status(200).json({
-          ok: true,
-          txStatus: 'approved',
-          alreadyCredited: true,
-          externalRef,
+      // Ensure the pending row exists before atomic RPC
+      if (!existingTx) {
+        await supabaseAdmin.from('momo_transactions').insert({
+          tx_id: txKey,
+          external_ref: externalRef,
+          provider: 'moolre',
+          channel,
+          momo_phone: phone,
+          momo_name: `${channel} · Moolre`,
+          amount_ghs: amount,
           tokens,
-          credits: profile?.credits ?? 0,
+          package_label: label,
+          user_id: user.id,
+          status: 'pending',
         });
       }
 
-      const { data: profile, error: profErr } = await supabase
-        .from('profiles')
-        .select('credits')
-        .eq('id', user.id)
-        .single();
-      if (profErr) throw new Error('Could not read user balance: ' + profErr.message);
+      const { data: creditRes, error: rpcErr } = await supabaseAdmin.rpc(
+        'credit_moolre_transaction',
+        {
+          p_external_ref: externalRef,
+          p_moolre_tx_id: moolreTxId,
+          p_paid_amount: paidAmount,
+        }
+      );
 
-      const newCredits = Number(profile?.credits || 0) + Number(tokens);
-      const { error: updateErr } = await supabase
-        .from('profiles')
-        .update({ credits: newCredits, updated_at: new Date().toISOString() })
-        .eq('id', user.id);
-      if (updateErr) throw new Error('Payment confirmed, but failed to update balance: ' + updateErr.message);
+      if (rpcErr) {
+        throw new Error('Payment confirmed, but crediting failed: ' + rpcErr.message);
+      }
+
+      if (creditRes?.underpaid) {
+        return res.status(200).json({
+          ok: true,
+          txStatus: 'failed',
+          externalRef,
+          message: 'Paid amount was less than the selected package price.',
+        });
+      }
 
       return res.status(200).json({
         ok: true,
         txStatus: 'approved',
         externalRef,
-        tokens,
-        credits: newCredits,
+        tokens: creditRes?.tokens ?? tokens,
+        credits: creditRes?.credits ?? 0,
         moolreTransactionId: moolreTxId,
       });
     }

@@ -62,23 +62,26 @@ export default async function handler(req, res) {
     }
 
     const walletSecret = (process.env.MOOLRE_WALLET_SECRET || '').trim();
+    if (!walletSecret) {
+      console.error('MOOLRE_WALLET_SECRET is not configured — rejecting webhook (fail-closed)');
+      return res.status(500).json({ ok: false, message: 'Webhook verification not configured' });
+    }
+
     const sigHeader = req.headers['x-moolre-signature'];
     const data = payload?.data && typeof payload.data === 'object' ? payload.data : {};
 
-    if (walletSecret) {
-      let verified = false;
-      if (sigHeader) {
-        verified = verifyMoolreSignature(rawBody, sigHeader, walletSecret);
-      } else if (typeof data.secret === 'string' && data.secret.length > 0) {
-        const a = Buffer.from(data.secret, 'utf8');
-        const b = Buffer.from(walletSecret, 'utf8');
-        verified = a.length === b.length && crypto.timingSafeEqual(a, b);
-      }
+    let verified = false;
+    if (sigHeader) {
+      verified = verifyMoolreSignature(rawBody, sigHeader, walletSecret);
+    } else if (typeof data.secret === 'string' && data.secret.length > 0) {
+      const a = Buffer.from(data.secret, 'utf8');
+      const b = Buffer.from(walletSecret, 'utf8');
+      verified = a.length === b.length && crypto.timingSafeEqual(a, b);
+    }
 
-      if (!verified) {
-        console.warn('Rejected Moolre webhook: invalid signature/secret');
-        return res.status(401).json({ ok: false, message: 'Invalid signature' });
-      }
+    if (!verified) {
+      console.warn('Rejected Moolre webhook: invalid signature/secret');
+      return res.status(401).json({ ok: false, message: 'Invalid signature' });
     }
 
     const supabaseAdmin = getSupabaseAdmin();
@@ -111,11 +114,15 @@ export default async function handler(req, res) {
 
     if (isSuccess) {
       const moolreTxId = data.transactionid ? String(data.transactionid) : null;
+      const paidAmount = data.amount !== undefined && !Number.isNaN(Number(data.amount))
+        ? Number(data.amount)
+        : null;
       const { data: creditRes, error: rpcErr } = await supabaseAdmin.rpc(
         'credit_moolre_transaction',
         {
           p_external_ref: externalRef,
           p_moolre_tx_id: moolreTxId,
+          p_paid_amount: paidAmount,
         }
       );
 
