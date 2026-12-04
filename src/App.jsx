@@ -1,16 +1,24 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Volume2, VolumeX, Plus, ShieldCheck, ShieldAlert, Brain, Clock, LogOut, User, CheckCircle2, AlertCircle, Info, LayoutDashboard } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Volume2, VolumeX, Plus, ShieldCheck, ShieldAlert, Brain, Clock, User, CheckCircle2, AlertCircle, Info, LayoutDashboard } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import Coin from './components/Coin';
 import PredictorPanel from './components/PredictorPanel';
 import CheckoutModal from './components/CheckoutModal';
-import AuthModal, { emailToPhone } from './components/AuthModal';
+import AuthModal from './components/AuthModal';
 import AdminDashboard from './components/AdminDashboard';
 import UserProfileModal from './components/UserProfileModal';
 import DisclaimerModal from './components/DisclaimerModal';
+import { emailToPhone } from './utils/phone';
 import { playFlipSound, playWinSound, playLossSound } from './utils/sounds';
 import { supabase, isSupabaseConfigured } from './config/supabase';
+
+const getInitialSignalTime = () => {
+  const now = new Date();
+  const randomMinutes = Math.floor(Math.random() * 4) + 2; // 2 to 5 minutes
+  now.setMinutes(now.getMinutes() + randomMinutes);
+  return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
 
 // ── Toast helper ──────────────────────────────────────────────
 let toastId = 0;
@@ -107,7 +115,7 @@ const App = () => {
   // Auth state
   const [user, setUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(() => isSupabaseConfigured());
   const [showAuth, setShowAuth] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
@@ -124,7 +132,7 @@ const App = () => {
   const [isSpinning, setIsSpinning] = useState(false);
   const [result, setResult] = useState('HEAD');
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [signalTime, setSignalTime] = useState('');
+  const [signalTime, setSignalTime] = useState(getInitialSignalTime);
 
   // Refs to avoid stale closures
   const creditsRef = useRef(credits);
@@ -132,44 +140,8 @@ const App = () => {
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
 
-  // ── Signal time ──────────────────────────────────────────────
-  useEffect(() => {
-    const now = new Date();
-    const randomMinutes = Math.floor(Math.random() * 4) + 2; // 2 to 5 minutes
-    now.setMinutes(now.getMinutes() + randomMinutes);
-    setSignalTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-  }, []);
-
-  // ── Supabase auth listener ────────────────────────────────────
-  useEffect(() => {
-    if (!isSupabaseConfigured()) {
-      setAuthLoading(false);
-      return;
-    }
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      if (u) syncCloudCredits(u);
-      else setAuthLoading(false);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      if (u) syncCloudCredits(u);
-      else {
-        setCredits(0);
-        setConnectedAccounts({});
-        setAuthLoading(false);
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
   // ── Sync credits and per-platform connected accounts from Supabase ──────────
-  const syncCloudCredits = async (u) => {
+  const syncCloudCredits = useCallback(async (u) => {
     if (!supabase) return;
 
     // Check local storage fallback for per-platform connected accounts
@@ -230,7 +202,7 @@ const App = () => {
         } else {
           setConnectedAccounts(localAccs);
         }
-      } catch (e) {
+      } catch {
         setConnectedAccounts(localAccs);
       }
     } else if (error) {
@@ -239,7 +211,32 @@ const App = () => {
       setConnectedAccounts(localAccs);
     }
     setAuthLoading(false);
-  };
+  }, [addToast]);
+
+  // ── Supabase auth listener ────────────────────────────────────
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) syncCloudCredits(u);
+      else setAuthLoading(false);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) syncCloudCredits(u);
+      else {
+        setCredits(0);
+        setConnectedAccounts({});
+        setAuthLoading(false);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, [syncCloudCredits]);
 
   const updateCloudCredits = useCallback(async (newCredits) => {
     if (!supabase || !userRef.current) return;
@@ -313,7 +310,7 @@ const App = () => {
       colors: ['#facc15', '#34d399', '#60a5fa'],
     });
     addToast(`⚡ Payment confirmed! +${addedTokens} tokens added to your balance.`, 'success', 5500);
-  }, [addToast]);
+  }, [addToast, syncCloudCredits]);
 
   // ── Predict handlers ──────────────────────────────────────────
   const handleStartPredict = useCallback(async () => {

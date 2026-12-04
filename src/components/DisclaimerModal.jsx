@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ShieldAlert, AlertTriangle, Info, Scale, HeartHandshake } from 'lucide-react';
 

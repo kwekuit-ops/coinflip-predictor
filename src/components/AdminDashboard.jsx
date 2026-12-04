@@ -1,12 +1,12 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import {
   X, Users, Zap, RefreshCw, Shield, ShieldOff,
   Edit3, Check, ChevronLeft, AlertCircle, Loader2,
-  TrendingUp, Coins, CheckCircle2, Search, Link2
+  Coins, CheckCircle2, Search, Link2
 } from 'lucide-react';
 import { supabase } from '../config/supabase';
-import { emailToPhone } from './AuthModal';
+import { emailToPhone } from '../utils/phone';
 
 // ── Stat Card ────────────────────────────────────────────────
 const StatCard = ({ icon: Icon, label, value, color = 'blue' }) => {
@@ -85,22 +85,42 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
     }
   }, []);
 
-  // On mount: always fetch both so the badge shows pending count immediately
+  // On mount: load profiles and transactions cleanly without synchronous setState in effect
   useEffect(() => {
-    fetchProfiles();
-    // Fetch transactions silently so it doesn't block the users tab UI
-    supabase
-      .from('momo_transactions')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(100)
-      .then(({ data }) => setTransactions(data || []));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    let cancelled = false;
 
-  // When switching to transactions tab, do a full refresh
-  useEffect(() => {
-    if (activeTab === 'transactions') fetchTransactions(true);
-  }, [activeTab, fetchTransactions]);
+    const initLoad = async () => {
+      try {
+        const [{ data: profData, error: rpcErr }, { data: txData }] = await Promise.all([
+          supabase.rpc('get_all_profiles'),
+          supabase
+            .from('momo_transactions')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(100),
+        ]);
+        if (rpcErr) throw rpcErr;
+        if (!cancelled) {
+          setProfiles(profData || []);
+          setTransactions(txData || []);
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message || 'Failed to load admin data.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    initLoad();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSelectTab = (tab) => {
+    setActiveTab(tab);
+    if (tab === 'transactions') fetchTransactions(true);
+  };
 
   const handleRefresh = () => {
     if (activeTab === 'users') {
@@ -235,7 +255,7 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
       {/* Tabs */}
       <div className="shrink-0 px-4 pt-3 flex gap-2">
         <button
-          onClick={() => setActiveTab('users')}
+          onClick={() => handleSelectTab('users')}
           className={`flex-1 py-2 text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors ${
             activeTab === 'users' 
               ? 'bg-blue-500/20 text-blue-400 border-blue-500/30' 
@@ -245,7 +265,7 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
           Users
         </button>
         <button
-          onClick={() => setActiveTab('transactions')}
+          onClick={() => handleSelectTab('transactions')}
           className={`flex-1 py-2 text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors relative ${
             activeTab === 'transactions' 
               ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' 

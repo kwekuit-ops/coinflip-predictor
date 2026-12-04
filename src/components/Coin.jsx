@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import coinImg from '../assets/coin.png';
 
+const getFlipY = () =>
+  typeof window !== 'undefined' && (window.innerWidth < 640 || window.innerHeight < 700)
+    ? -64
+    : -110;
+
 const Coin = ({ result, isSpinning }) => {
-  const [flipY, setFlipY] = useState(-64);
+  const [flipY, setFlipY] = useState(getFlipY);
 
   useEffect(() => {
-    const update = () => {
-      setFlipY(window.innerWidth < 640 || window.innerHeight < 700 ? -64 : -110);
-    };
-    update();
+    const update = () => setFlipY(getFlipY());
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);

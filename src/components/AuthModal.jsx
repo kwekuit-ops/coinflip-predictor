@@ -1,26 +1,8 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Phone, Lock, Eye, EyeOff, Loader2, UserCheck, LogIn } from 'lucide-react';
 import { supabase } from '../config/supabase';
-
-// ── Helpers to convert phone ↔ fake email for Supabase ────────
-// Supabase requires an email address for email+password auth.
-// We encode the phone number into a fake email so no SMS is needed.
-const DOMAIN = 'coinflip.app';
-
-const phoneToEmail = (phone) => {
-  // Strip all non-digit chars except leading +
-  const cleaned = phone.replace(/[^\d+]/g, '').replace(/^\+/, '00');
-  return `p_${cleaned}@${DOMAIN}`;
-};
-
-const emailToPhone = (email) => {
-  if (!email || !email.endsWith(`@${DOMAIN}`)) return email;
-  const raw = email.replace(`@${DOMAIN}`, '').replace(/^p_/, '').replace(/^00/, '+');
-  return raw;
-};
-
-export { emailToPhone };
+import { phoneToEmail } from '../utils/phone';
 
 // Basic phone validation — at least 7 digits
 const isValidPhone = (phone) => /^\+?[\d\s\-()]{7,15}$/.test(phone.trim());

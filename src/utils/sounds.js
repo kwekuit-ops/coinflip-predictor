@@ -1,12 +1,28 @@
+let sharedAudioCtx = null;
+
+const getAudioContext = () => {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+};
+
 const playSound = (frequency, duration, type = 'sine') => {
   try {
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const audioCtx = getAudioContext();
+    if (!audioCtx) return;
+
     const oscillator = audioCtx.createOscillator();
     const gainNode = audioCtx.createGain();
 
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(frequency, audioCtx.currentTime);
-    
+
     gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
     gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
 
@@ -15,8 +31,8 @@ const playSound = (frequency, duration, type = 'sine') => {
 
     oscillator.start();
     oscillator.stop(audioCtx.currentTime + duration);
-  } catch (e) {
-    console.warn("Audio Context not supported");
+  } catch {
+    // Ignore audio context restrictions on muted/headless browsers
   }
 };
 

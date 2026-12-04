@@ -6,7 +6,7 @@ import {
   ShieldCheck, KeyRound, RefreshCw, XCircle
 } from 'lucide-react';
 import { CREDIT_PACKAGES } from '../config/packages';
-import { emailToPhone } from './AuthModal';
+import { emailToPhone } from '../utils/phone';
 import {
   MOOLRE_NETWORKS,
   normalizeGhanaPhone,

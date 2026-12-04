@@ -1,6 +1,6 @@
-import React from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { History, TrendingUp, Users } from 'lucide-react';
+import { History, Users } from 'lucide-react';
 
 export const HistorySidebar = ({ history }) => {
   return (
@@ -31,9 +31,9 @@ export const HistorySidebar = ({ history }) => {
 };
 
 export const LiveActivity = () => {
-  const [players, setPlayers] = React.useState([]);
+  const [players, setPlayers] = useState([]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     const names = ['CryptoWhale', 'DegenKing', 'Satoshi77', 'MoonShooter', 'LuckyAce', 'CoinFlipPro', 'VegasVibes', 'AlphaTrader'];
     
     const interval = setInterval(() => {

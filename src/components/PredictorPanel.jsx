@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Brain, Sparkles, Link2, ShieldCheck, CheckCircle2, AlertCircle, Loader2, Lock } from 'lucide-react';
 import { playScanSound } from '../utils/sounds';
@@ -23,6 +23,13 @@ const PredictorPanel = ({
   const [accountIdInput, setAccountIdInput] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState('');
+  const predictTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (predictTimerRef.current) clearInterval(predictTimerRef.current);
+    };
+  }, []);
 
   // Active platform connection check
   const activeConnectedId = connectedAccounts[platform];
@@ -72,13 +79,15 @@ const PredictorPanel = ({
 
     const statuses = ['Analyzing', 'Scanning', 'Syncing', 'Locked'];
     let i = 0;
-    const interval = setInterval(() => {
+    if (predictTimerRef.current) clearInterval(predictTimerRef.current);
+    predictTimerRef.current = setInterval(() => {
       if (i < statuses.length) {
         setStatus(statuses[i]);
         playScanSound();
         i++;
       } else {
-        clearInterval(interval);
+        clearInterval(predictTimerRef.current);
+        predictTimerRef.current = null;
 
         let pred = Math.random() > 0.5 ? 'HEAD' : 'TAIL';
         let conf = 70 + Math.floor(Math.random() * 25);

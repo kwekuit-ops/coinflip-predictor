@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, User, LogOut, Clock, CheckCircle2, XCircle, Coins, Loader2, ChevronLeft, KeyRound, Link2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { X, User, LogOut, Clock, CheckCircle2, XCircle, Coins, Loader2, KeyRound, Link2, AlertCircle } from 'lucide-react';
 import { supabase } from '../config/supabase';
-import { emailToPhone } from './AuthModal';
+import { emailToPhone } from '../utils/phone';
 
 const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = {}, onSignOut }) => {
   const [transactions, setTransactions] = useState([]);
@@ -15,29 +15,33 @@ const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = 
   const [updatingPassword, setUpdatingPassword] = useState(false);
 
   useEffect(() => {
-    if (isOpen && user) {
-      fetchTransactions();
-    }
-  }, [isOpen, user]);
+    if (!isOpen || !user || !supabase) return;
+    let cancelled = false;
 
-  const fetchTransactions = async () => {
-    setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('momo_transactions')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(10);
-        
-      if (error) throw error;
-      setTransactions(data || []);
-    } catch (err) {
-      console.error('Failed to load transactions:', err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+    const loadTransactions = async () => {
+      setLoading(true);
+      try {
+        const { data, error } = await supabase
+          .from('momo_transactions')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        if (error) throw error;
+        if (!cancelled) setTransactions(data || []);
+      } catch (err) {
+        console.error('Failed to load transactions:', err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadTransactions();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, user]);
 
   const handleUpdatePassword = async () => {
     if (newPassword.length < 6) {
