@@ -1,6 +1,6 @@
 # Moolre Direct Mobile Money Setup Guide (Vercel Serverless)
 
-Your app uses **Moolre Direct Mobile Money Prompts** (`MTN`, `Telecel`, `AT`) powered by **Vercel Serverless API Routes** (`/api/moolre-payment`, `/api/moolre-status`, `/api/moolre-webhook`), with automatic OTP handling (`TP14` → `TP17` → `TR099`), HMAC-signed payment sessions, live Moolre status verification, and instant token crediting on your existing Supabase database (`hvwurzpmjlsrhxqjbikz`).
+Your app uses **Moolre Direct Mobile Money Prompts** (`MTN`, `Telecel`, `AT`) powered by **Vercel Serverless API Routes** (`/api/moolre-payment`, `/api/moolre-status`, `/api/moolre-webhook`), with automatic OTP handling (`TP14` → `TP17` → `TR099`), HMAC-signed payment sessions, live Moolre status verification, and instant token crediting on your Supabase database (`deeulynxejecrdbkbcjs`).
 
 ---
 
@@ -10,7 +10,7 @@ Set these in **Vercel Project → Settings → Environment Variables** (Producti
 
 | Variable | Value |
 | :--- | :--- |
-| `VITE_SUPABASE_URL` | `https://hvwurzpmjlsrhxqjbikz.supabase.co` |
+| `VITE_SUPABASE_URL` | `https://deeulynxejecrdbkbcjs.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Your Supabase publishable/anon key |
 | `MOOLRE_API_USER` | `jellimited` |
 | `MOOLRE_API_PUBKEY` | Your Moolre Public API Key |
