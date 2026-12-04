@@ -9,6 +9,7 @@ import AuthModal from './components/AuthModal';
 import AdminDashboard from './components/AdminDashboard';
 import UserProfileModal from './components/UserProfileModal';
 import DisclaimerModal from './components/DisclaimerModal';
+import PullToRefresh from './components/PullToRefresh';
 import { emailToPhone } from './utils/phone';
 import { playFlipSound, playWinSound, playLossSound } from './utils/sounds';
 import { supabase, isSupabaseConfigured } from './config/supabase';
@@ -345,6 +346,13 @@ const App = () => {
     }, 3000);
   }, [isSpinning, playSoundEffect]);
 
+  // ── Pull-to-refresh handler (re-syncs credits & profile from Supabase) ──
+  const handlePullRefresh = useCallback(async () => {
+    if (!userRef.current) return;
+    await syncCloudCredits(userRef.current);
+    addToast('Balance & account synced', 'success', 2000);
+  }, [syncCloudCredits, addToast]);
+
   // ── Auth success ──────────────────────────────────────────────
   const handleAuthSuccess = (u) => {
     setShowAuth(false);
@@ -471,8 +479,12 @@ const App = () => {
         </div>
       </header>
 
-      {/* Main content */}
-      <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain no-scrollbar">
+      {/* Main content with native-feeling pull-to-refresh */}
+      <PullToRefresh
+        onRefresh={handlePullRefresh}
+        disabled={showCheckout || showAdmin || showProfile || showDisclaimer || isSpinning}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain no-scrollbar"
+      >
         <section className="relative grid-bg flex items-center justify-center px-3 py-2 sm:py-6 min-h-[28dvh] sm:min-h-[32dvh] max-h-[38dvh] sm:max-h-none">
           <div className="absolute top-0 inset-x-0 h-16 sm:h-24 bg-gradient-to-b from-[#08080a] to-transparent pointer-events-none z-10" aria-hidden />
           <Coin result={result} isSpinning={isSpinning} />
@@ -528,7 +540,7 @@ const App = () => {
             </div>
           </div>
         </section>
-      </main>
+      </PullToRefresh>
 
       <CheckoutModal
         isOpen={showCheckout}
