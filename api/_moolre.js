@@ -56,7 +56,6 @@ export function verifyPaymentToken(token) {
 
   try {
     const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
-    // Expire payment session tokens after 2 hours
     if (!parsed.iat || Date.now() - parsed.iat > 2 * 60 * 60 * 1000) return null;
     return parsed;
   } catch {
@@ -70,6 +69,15 @@ export function normalizeGhanaPhone(raw) {
   if (digits.length === 12 && digits.startsWith('233')) return '0' + digits.slice(3);
   if (digits.length === 9 && !digits.startsWith('0')) return '0' + digits;
   return null;
+}
+
+export function getSupabaseAdmin() {
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
 }
 
 export async function getAuthenticatedSupabase(req) {

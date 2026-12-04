@@ -4,6 +4,7 @@ import {
   VALID_CHANNELS,
   normalizeGhanaPhone,
   getAuthenticatedSupabase,
+  getSupabaseAdmin,
   callMoolrePayment,
   signPaymentToken,
   verifyPaymentToken,
@@ -23,6 +24,7 @@ export default async function handler(req, res) {
       return res.status(401).json({ ok: false, message: 'Unauthorized. Please sign in again.' });
     }
 
+    const supabaseAdmin = getSupabaseAdmin();
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const action = String(body.action || 'initiate');
 
@@ -50,6 +52,26 @@ export default async function handler(req, res) {
       const shortRand = crypto.randomBytes(4).toString('hex').toUpperCase();
       const externalRef = `CFP-${Date.now()}-${shortRand}`;
       const amountStr = pkg.price.toFixed(2);
+
+      // Persist pending row upfront so background Moolre webhooks can match & credit even if user closes browser
+      if (supabaseAdmin) {
+        const { error: insertErr } = await supabaseAdmin.from('momo_transactions').insert({
+          tx_id: externalRef.toLowerCase(),
+          external_ref: externalRef,
+          provider: 'moolre',
+          channel,
+          momo_phone: payer,
+          momo_name: `${channel} · Moolre`,
+          amount_ghs: pkg.price,
+          tokens: pkg.amount,
+          package_label: pkg.label,
+          user_id: user.id,
+          status: 'pending',
+        });
+        if (insertErr) {
+          console.error('Failed to pre-create pending transaction:', insertErr.message);
+        }
+      }
 
       const paymentToken = signPaymentToken({
         externalRef,
@@ -104,12 +126,20 @@ export default async function handler(req, res) {
         });
       }
 
+      const failMsg = moolreResp.message || 'Could not initiate mobile money payment. Please try again.';
+      if (supabaseAdmin) {
+        await supabaseAdmin.rpc('fail_moolre_transaction', {
+          p_external_ref: externalRef,
+          p_reason: failMsg,
+        });
+      }
+
       return res.status(200).json({
         ok: false,
         step: 'failed',
         externalRef,
         code,
-        message: moolreResp.message || 'Could not initiate mobile money payment. Please try again.',
+        message: failMsg,
       });
     }
 
@@ -128,7 +158,6 @@ export default async function handler(req, res) {
 
       const amountStr = Number(session.amount).toFixed(2);
 
-      // Step 2a: Submit OTP to Moolre
       const verifyResp = await callMoolrePayment({
         channel: session.channel,
         payer: session.phone,
@@ -151,7 +180,6 @@ export default async function handler(req, res) {
         });
       }
 
-      // Standard Moolre flow: TP17 means phone verified -> resend without otpcode to trigger prompt
       if (verifyCode === 'TP17' || Number(verifyResp.status) === 1) {
         const triggerResp = await callMoolrePayment(
           {
@@ -179,12 +207,20 @@ export default async function handler(req, res) {
           });
         }
 
+        const triggerErr = triggerResp.message || 'Phone verified, but failed to trigger payment prompt.';
+        if (supabaseAdmin) {
+          await supabaseAdmin.rpc('fail_moolre_transaction', {
+            p_external_ref: session.externalRef,
+            p_reason: triggerErr,
+          });
+        }
+
         return res.status(200).json({
           ok: false,
           step: 'failed',
           externalRef: session.externalRef,
           code: triggerCode,
-          message: triggerResp.message || 'Phone verified, but failed to trigger payment prompt.',
+          message: triggerErr,
         });
       }
 

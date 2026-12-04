@@ -1,12 +1,10 @@
 import {
   getAuthenticatedSupabase,
+  getSupabaseAdmin,
   callMoolreStatus,
   verifyPaymentToken,
   setCors,
 } from './_moolre.js';
-
-// In-memory lock per warm serverless instance to avoid overlapping polls crediting twice
-const activeCredits = new Set();
 
 export default async function handler(req, res) {
   setCors(res);
@@ -31,16 +29,18 @@ export default async function handler(req, res) {
 
     const { externalRef, phone, channel, amount, tokens, label } = session;
     const txKey = externalRef.toLowerCase();
+    const supabaseAdmin = getSupabaseAdmin();
+    const db = supabaseAdmin || supabase;
 
-    // 1. Check if this transaction was already recorded & credited
-    const { data: existingTx } = await supabase
+    // 1. Fast path: webhook already approved or failed this transaction in the background
+    const { data: existingTx } = await db
       .from('momo_transactions')
-      .select('id, status, tokens')
+      .select('id, status, tokens, failure_reason, moolre_transaction_id')
       .eq('tx_id', txKey)
       .maybeSingle();
 
     if (existingTx && existingTx.status === 'approved') {
-      const { data: profile } = await supabase
+      const { data: profile } = await db
         .from('profiles')
         .select('credits')
         .eq('id', user.id)
@@ -53,6 +53,16 @@ export default async function handler(req, res) {
         externalRef,
         tokens: existingTx.tokens || tokens,
         credits: profile?.credits ?? 0,
+        moolreTransactionId: existingTx.moolre_transaction_id || null,
+      });
+    }
+
+    if (existingTx && (existingTx.status === 'failed' || existingTx.status === 'rejected')) {
+      return res.status(200).json({
+        ok: true,
+        txStatus: 'failed',
+        externalRef,
+        message: existingTx.failure_reason || 'Payment failed or was declined.',
       });
     }
 
@@ -63,133 +73,131 @@ export default async function handler(req, res) {
 
     // txstatus === 1 -> Moolre confirmed payment succeeded!
     if (txStatusNum === 1) {
-      if (activeCredits.has(txKey)) {
+      if (data.amount !== undefined && Number(data.amount) > 0 && Number(data.amount) < Number(amount)) {
         return res.status(200).json({
           ok: true,
-          txStatus: 'pending',
+          txStatus: 'failed',
           externalRef,
-          message: 'Finalizing your token credit…',
+          message: `Paid amount (₵${data.amount}) is less than package price (₵${amount}).`,
         });
       }
 
-      activeCredits.add(txKey);
-      try {
-        // Double-check amount if returned by Moolre
-        if (data.amount !== undefined && Number(data.amount) > 0 && Number(data.amount) < Number(amount)) {
-          return res.status(200).json({
-            ok: true,
-            txStatus: 'failed',
-            externalRef,
-            message: `Paid amount (₵${data.amount}) is less than package price (₵${amount}).`,
-          });
-        }
+      const moolreTxId = data.transactionid ? String(data.transactionid) : null;
 
-        // Re-check DB right before crediting
-        const { data: recheckTx } = await supabase
-          .from('momo_transactions')
-          .select('id, status')
-          .eq('tx_id', txKey)
-          .maybeSingle();
-
-        if (recheckTx && recheckTx.status === 'approved') {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('credits')
-            .eq('id', user.id)
-            .single();
-
-          return res.status(200).json({
-            ok: true,
-            txStatus: 'approved',
-            alreadyCredited: true,
-            externalRef,
+      // Preferred atomic path using service_role RPC (prevents race with webhook via FOR UPDATE lock)
+      if (supabaseAdmin) {
+        // Ensure the pending row exists before RPC
+        if (!existingTx) {
+          await supabaseAdmin.from('momo_transactions').insert({
+            tx_id: txKey,
+            external_ref: externalRef,
+            provider: 'moolre',
+            channel,
+            momo_phone: phone,
+            momo_name: `${channel} · Moolre`,
+            amount_ghs: amount,
             tokens,
-            credits: profile?.credits ?? 0,
+            package_label: label,
+            user_id: user.id,
+            status: 'pending',
           });
         }
 
-        // Record approved transaction in existing momo_transactions schema (zero DB migration required!)
-        const { error: insertErr } = await supabase.from('momo_transactions').insert({
-          tx_id: txKey,
-          momo_phone: phone,
-          momo_name: `${channel} · Moolre`,
-          amount_ghs: amount,
-          tokens,
-          package_label: label,
-          user_id: user.id,
-          status: 'approved',
-        });
+        const { data: creditRes, error: rpcErr } = await supabaseAdmin.rpc(
+          'credit_moolre_transaction',
+          {
+            p_external_ref: externalRef,
+            p_moolre_tx_id: moolreTxId,
+          }
+        );
 
-        // If unique constraint fires (23505), another request just credited this exact payment
-        if (insertErr && insertErr.code === '23505') {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('credits')
-            .eq('id', user.id)
-            .single();
-
-          return res.status(200).json({
-            ok: true,
-            txStatus: 'approved',
-            alreadyCredited: true,
-            externalRef,
-            tokens,
-            credits: profile?.credits ?? 0,
-          });
-        }
-
-        if (insertErr) {
-          console.error('momo_transactions insert warning:', insertErr.message);
-        }
-
-        // Credit user's profile balance
-        const { data: profile, error: profErr } = await supabase
-          .from('profiles')
-          .select('credits')
-          .eq('id', user.id)
-          .single();
-
-        if (profErr) {
-          throw new Error('Could not read user balance: ' + profErr.message);
-        }
-
-        const newCredits = Number(profile?.credits || 0) + Number(tokens);
-        const { error: updateErr } = await supabase
-          .from('profiles')
-          .update({
-            credits: newCredits,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', user.id);
-
-        if (updateErr) {
-          throw new Error('Payment confirmed, but failed to update balance: ' + updateErr.message);
+        if (rpcErr) {
+          throw new Error('Payment confirmed, but crediting failed: ' + rpcErr.message);
         }
 
         return res.status(200).json({
           ok: true,
           txStatus: 'approved',
           externalRef,
-          tokens,
-          credits: newCredits,
-          moolreTransactionId: data.transactionid ? String(data.transactionid) : null,
+          tokens: creditRes?.tokens ?? tokens,
+          credits: creditRes?.credits ?? 0,
+          moolreTransactionId: moolreTxId,
         });
-      } finally {
-        activeCredits.delete(txKey);
       }
+
+      // Fallback path if SUPABASE_SERVICE_ROLE_KEY is not set
+      const { error: insertErr } = await supabase.from('momo_transactions').insert({
+        tx_id: txKey,
+        external_ref: externalRef,
+        provider: 'moolre',
+        channel,
+        momo_phone: phone,
+        momo_name: `${channel} · Moolre`,
+        amount_ghs: amount,
+        tokens,
+        package_label: label,
+        user_id: user.id,
+        status: 'approved',
+      });
+
+      if (insertErr && insertErr.code === '23505') {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('credits')
+          .eq('id', user.id)
+          .single();
+
+        return res.status(200).json({
+          ok: true,
+          txStatus: 'approved',
+          alreadyCredited: true,
+          externalRef,
+          tokens,
+          credits: profile?.credits ?? 0,
+        });
+      }
+
+      const { data: profile, error: profErr } = await supabase
+        .from('profiles')
+        .select('credits')
+        .eq('id', user.id)
+        .single();
+      if (profErr) throw new Error('Could not read user balance: ' + profErr.message);
+
+      const newCredits = Number(profile?.credits || 0) + Number(tokens);
+      const { error: updateErr } = await supabase
+        .from('profiles')
+        .update({ credits: newCredits, updated_at: new Date().toISOString() })
+        .eq('id', user.id);
+      if (updateErr) throw new Error('Payment confirmed, but failed to update balance: ' + updateErr.message);
+
+      return res.status(200).json({
+        ok: true,
+        txStatus: 'approved',
+        externalRef,
+        tokens,
+        credits: newCredits,
+        moolreTransactionId: moolreTxId,
+      });
     }
 
     // txstatus === 2 -> Declined / Failed
     if (txStatusNum === 2) {
+      const failMsg = statusResp.message || 'Payment failed or was declined on your phone.';
+      if (supabaseAdmin) {
+        await supabaseAdmin.rpc('fail_moolre_transaction', {
+          p_external_ref: externalRef,
+          p_reason: failMsg,
+        });
+      }
       return res.status(200).json({
         ok: true,
         txStatus: 'failed',
         externalRef,
-        message: statusResp.message || 'Payment failed or was declined on your phone.',
+        message: failMsg,
       });
     }
 
-    // txstatus === 0 -> Still awaiting user approval
     return res.status(200).json({
       ok: true,
       txStatus: 'pending',

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getSupabaseAdmin } from './_moolre.js';
 
 export const config = {
   api: {
@@ -80,15 +81,62 @@ export default async function handler(req, res) {
       }
     }
 
-    console.log('Moolre webhook received:', {
-      event: payload.event || req.headers['x-moolre-event'] || payload.code,
-      code: payload.code,
-      externalref: data.externalref,
-      txstatus: data.txstatus,
-      transactionid: data.transactionid,
-    });
+    const supabaseAdmin = getSupabaseAdmin();
+    const eventId = typeof payload.event_id === 'string' ? payload.event_id : null;
+    const eventType = String(payload.event || req.headers['x-moolre-event'] || payload.code || '');
+    const externalRef = String(data.externalref || '').trim();
 
-    return res.status(200).json({ ok: true, received: true });
+    // Deduplicate webhook retries
+    if (supabaseAdmin && eventId) {
+      const { error: dedupeErr } = await supabaseAdmin.from('moolre_webhook_events').insert({
+        event_id: eventId,
+        event_type: eventType,
+        external_ref: externalRef || null,
+        payload,
+      });
+
+      if (dedupeErr && dedupeErr.code === '23505') {
+        return res.status(200).json({ ok: true, duplicate: true });
+      }
+    }
+
+    if (!externalRef || !supabaseAdmin) {
+      return res.status(200).json({ ok: true, received: true });
+    }
+
+    const code = String(payload.code || '').toUpperCase();
+    const txStatus = data.txstatus !== undefined ? Number(data.txstatus) : null;
+    const isSuccess = code === 'P01' || eventType === 'payment.succeeded' || txStatus === 1;
+    const isFailure = code === 'P02' || eventType === 'payment.failed' || txStatus === 2;
+
+    if (isSuccess) {
+      const moolreTxId = data.transactionid ? String(data.transactionid) : null;
+      const { data: creditRes, error: rpcErr } = await supabaseAdmin.rpc(
+        'credit_moolre_transaction',
+        {
+          p_external_ref: externalRef,
+          p_moolre_tx_id: moolreTxId,
+        }
+      );
+
+      if (rpcErr) {
+        console.error('Webhook credit_moolre_transaction error:', rpcErr.message);
+        return res.status(500).json({ ok: false, message: 'Processing error' });
+      }
+
+      return res.status(200).json({ ok: true, action: 'credited', result: creditRes });
+    }
+
+    if (isFailure) {
+      const reason = String(payload.message || 'Payment failed or declined.');
+      await supabaseAdmin.rpc('fail_moolre_transaction', {
+        p_external_ref: externalRef,
+        p_reason: reason,
+      });
+      return res.status(200).json({ ok: true, action: 'marked_failed' });
+    }
+
+    return res.status(200).json({ ok: true, ignored: 'Unhandled event state' });
   } catch (err) {
     console.error('api/moolre-webhook error:', err);
     return res.status(500).json({ ok: false, message: 'Internal error' });
