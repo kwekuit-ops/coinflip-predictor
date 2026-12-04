@@ -1,0 +1,168 @@
+import crypto from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+
+export const CREDIT_PACKAGES = {
+  1: { id: 1, amount: 3, price: 50, label: 'Starter' },
+  2: { id: 2, amount: 7, price: 100, label: 'Basic' },
+  3: { id: 3, amount: 20, price: 250, label: 'Pro' },
+  4: { id: 4, amount: 50, price: 500, label: 'Master' },
+};
+
+export const VALID_CHANNELS = ['MTN', 'TELECEL', 'AT'];
+
+export function getMoolreConfig() {
+  const apiUser = (process.env.MOOLRE_API_USER || '').trim();
+  const apiPubKey = (process.env.MOOLRE_API_PUBKEY || '').trim();
+  const accountNumber = (process.env.MOOLRE_ACCOUNT_NUMBER || '').trim();
+  const baseUrl = ((process.env.MOOLRE_BASE_URL || 'https://api.moolre.com').trim()).replace(/\/+$/, '');
+  const walletSecret = (process.env.MOOLRE_WALLET_SECRET || '').trim();
+
+  if (!apiUser || !apiPubKey || !accountNumber) {
+    throw new Error(
+      'Moolre is not configured on the server. Set MOOLRE_API_USER, MOOLRE_API_PUBKEY, and MOOLRE_ACCOUNT_NUMBER in Vercel Environment Variables.'
+    );
+  }
+
+  return { apiUser, apiPubKey, accountNumber, baseUrl, walletSecret };
+}
+
+function getSigningSecret() {
+  const { walletSecret, apiPubKey } = getMoolreConfig();
+  return walletSecret || apiPubKey;
+}
+
+export function signPaymentToken(payload) {
+  const data = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(data)
+    .digest('base64url');
+  return `${data}.${sig}`;
+}
+
+export function verifyPaymentToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [data, sig] = token.split('.', 2);
+  if (!data || !sig) return null;
+
+  const expected = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(data)
+    .digest('base64url');
+
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(sig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    // Expire payment session tokens after 2 hours
+    if (!parsed.iat || Date.now() - parsed.iat > 2 * 60 * 60 * 1000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeGhanaPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10 && digits.startsWith('0')) return digits;
+  if (digits.length === 12 && digits.startsWith('233')) return '0' + digits.slice(3);
+  if (digits.length === 9 && !digits.startsWith('0')) return '0' + digits;
+  return null;
+}
+
+export async function getAuthenticatedSupabase(req) {
+  const authHeader = req.headers.authorization || req.headers.Authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return { user: null, supabase: null };
+  }
+
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Supabase environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) are missing.');
+  }
+
+  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) {
+    return { user: null, supabase: null };
+  }
+
+  return { user, supabase };
+}
+
+export async function callMoolrePayment(payload, idempotencyKey) {
+  const { apiUser, apiPubKey, accountNumber, baseUrl } = getMoolreConfig();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-API-USER': apiUser,
+    'X-API-PUBKEY': apiPubKey,
+  };
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+
+  const body = {
+    type: 1,
+    channel: payload.channel,
+    currency: 'GHS',
+    payer: payload.payer,
+    amount: payload.amount,
+    externalref: payload.externalref,
+    accountnumber: accountNumber,
+  };
+  if (payload.reference) body.reference = payload.reference;
+  if (payload.otpcode) body.otpcode = payload.otpcode;
+
+  const res = await fetch(`${baseUrl}/open/transact/payment`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Unexpected response from Moolre (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
+export async function callMoolreStatus(externalRef) {
+  const { apiUser, apiPubKey, accountNumber, baseUrl } = getMoolreConfig();
+
+  const res = await fetch(`${baseUrl}/open/transact/status`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-USER': apiUser,
+      'X-API-PUBKEY': apiPubKey,
+    },
+    body: JSON.stringify({
+      type: 1,
+      idtype: 1,
+      id: externalRef,
+      accountnumber: accountNumber,
+    }),
+  });
+
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Unexpected status response from Moolre (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
+export function setCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+}

@@ -298,19 +298,21 @@ const App = () => {
     if (type === 'loss') playLossSound();
   }, []);
 
-  // ── Paystack purchase success ─────────────────────────────────
-  const handlePurchaseSubmit = useCallback(async (amount, reference) => {
-    const processed = JSON.parse(localStorage.getItem('predictor_momo_transactions') || '[]');
-    if (processed.includes(reference)) {
-      return { success: false, message: 'This transaction ID has already been used locally.' };
+  // ── Moolre payment confirmed (already credited atomically on server) ──
+  const handlePaymentSuccess = useCallback((newCredits, addedTokens) => {
+    if (typeof newCredits === 'number' && !Number.isNaN(newCredits)) {
+      setCredits(newCredits);
+    } else if (userRef.current) {
+      syncCloudCredits(userRef.current);
     }
-    // We do NOT add credits here anymore. The admin must approve.
-    localStorage.setItem('predictor_momo_transactions', JSON.stringify([...processed, reference]));
-    
-    // Check if the user is an admin. If so, they might expect instant credits, but we'll still enforce the flow.
-    // For normal users, just show a pending toast.
-    addToast(`⏳ Transaction submitted! An admin will review and credit your ${amount} tokens shortly.`, 'info', 6000);
-    return { success: true, amount };
+
+    confetti({
+      particleCount: 80,
+      spread: 65,
+      origin: { y: 0.55 },
+      colors: ['#facc15', '#34d399', '#60a5fa'],
+    });
+    addToast(`⚡ Payment confirmed! +${addedTokens} tokens added to your balance.`, 'success', 5500);
   }, [addToast]);
 
   // ── Predict handlers ──────────────────────────────────────────
@@ -533,7 +535,7 @@ const App = () => {
       <CheckoutModal
         isOpen={showCheckout}
         onClose={() => setShowCheckout(false)}
-        onPurchaseSubmit={handlePurchaseSubmit}
+        onPaymentSuccess={handlePaymentSuccess}
         user={user}
       />
 

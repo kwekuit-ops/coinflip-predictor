@@ -40,9 +40,12 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
   
   // New state for transactions tab
   const [activeTab, setActiveTab] = useState('users'); // 'users' | 'transactions'
+  const [txFilter, setTxFilter] = useState('all'); // 'all' | 'approved' | 'pending' | 'failed'
   const [searchQuery, setSearchQuery] = useState('');
   const [transactions, setTransactions] = useState([]);
   const [processingTxId, setProcessingTxId] = useState(null);
+
+  const pendingCount = transactions.filter((t) => t.status === 'pending').length;
 
   const fetchProfiles = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -69,8 +72,8 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
       const { data, error: txErr } = await supabase
         .from('momo_transactions')
         .select('*')
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(100);
         
       if (txErr) throw txErr;
       setTransactions(data || []);
@@ -89,8 +92,8 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
     supabase
       .from('momo_transactions')
       .select('*')
-      .eq('status', 'pending')
       .order('created_at', { ascending: false })
+      .limit(100)
       .then(({ data }) => setTransactions(data || []));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -102,12 +105,12 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
   const handleRefresh = () => {
     if (activeTab === 'users') {
       fetchProfiles(true);
-      // Also silently refresh transaction count for the badge
+      // Also silently refresh transactions for the badge
       supabase
         .from('momo_transactions')
         .select('*')
-        .eq('status', 'pending')
         .order('created_at', { ascending: false })
+        .limit(100)
         .then(({ data }) => setTransactions(data || []));
     } else {
       fetchTransactions(true);
@@ -168,8 +171,11 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
         if (updateErr) throw updateErr;
       }
       
-      // Remove from list
-      setTransactions(prev => prev.filter(t => t.id !== txId));
+      // Update status locally
+      const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+      setTransactions((prev) =>
+        prev.map((t) => (t.id === txId ? { ...t, status: nextStatus } : t))
+      );
       
       // If approved, refresh profiles so the new tokens show up in stats
       if (action === 'approve') fetchProfiles(true);
@@ -247,9 +253,9 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
           }`}
         >
           Transactions
-          {transactions.length > 0 && (
+          {pendingCount > 0 && (
             <span className="inline-flex items-center justify-center ml-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black">
-              {transactions.length}
+              {pendingCount}
             </span>
           )}
         </button>
@@ -451,64 +457,124 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
             )}
           </div>
         )}
-        {!loading && activeTab === 'transactions' && (
-          transactions.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-2 text-zinc-600">
-              <CheckCircle2 size={28} className="text-zinc-700" />
-              <p className="text-sm">No pending transactions</p>
-            </div>
-          ) : (
+        {!loading && activeTab === 'transactions' && (() => {
+          const filteredTx = transactions.filter((t) => {
+            if (txFilter === 'all') return true;
+            if (txFilter === 'failed') return t.status === 'failed' || t.status === 'rejected';
+            return t.status === txFilter;
+          });
+
+          return (
             <div className="space-y-3">
-              <p className="text-[10px] font-semibold text-zinc-600 uppercase tracking-wider px-1">Pending Approval</p>
-              {transactions.map((tx) => {
-                const isProcessing = processingTxId === tx.id;
-                return (
-                  <motion.div
-                    key={tx.id}
-                    layout
-                    className="rounded-2xl border bg-amber-500/5 border-amber-500/20 p-3.5 space-y-3"
+              {/* Filter pills */}
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'all', label: `All (${transactions.length})` },
+                  { id: 'approved', label: 'Paid' },
+                  { id: 'pending', label: `Pending (${pendingCount})` },
+                  { id: 'failed', label: 'Failed' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setTxFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-colors shrink-0 ${
+                      txFilter === f.id
+                        ? 'bg-white/15 border-white/25 text-white'
+                        : 'bg-white/[0.03] border-white/8 text-zinc-500 hover:text-zinc-300'
+                    }`}
                   >
-                    <div className="flex justify-between items-start gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-white font-display">{tx.momo_phone}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-white/10 text-zinc-400 font-mono">
-                            {tx.tx_id}
-                          </span>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {filteredTx.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 gap-2 text-zinc-600">
+                  <CheckCircle2 size={28} className="text-zinc-700" />
+                  <p className="text-sm">No transactions found</p>
+                </div>
+              ) : (
+                filteredTx.map((tx) => {
+                  const isProcessing = processingTxId === tx.id;
+                  const isPending = tx.status === 'pending';
+                  const isApproved = tx.status === 'approved';
+                  const cardTone = isApproved
+                    ? 'bg-emerald-500/5 border-emerald-500/20'
+                    : isPending
+                    ? 'bg-amber-500/5 border-amber-500/20'
+                    : 'bg-red-500/5 border-red-500/20';
+
+                  return (
+                    <motion.div
+                      key={tx.id}
+                      layout
+                      className={`rounded-2xl border p-3.5 space-y-3 ${cardTone}`}
+                    >
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-bold text-white font-display">{tx.momo_phone}</span>
+                            {tx.channel && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 uppercase">
+                                {tx.channel}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                isApproved
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : isPending
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-red-500/20 text-red-300'
+                              }`}
+                            >
+                              {isApproved ? 'Paid' : tx.status}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-zinc-400 font-mono mt-1 truncate">
+                            {tx.external_ref || tx.tx_id}
+                          </p>
+                          <p className="text-[10px] text-zinc-500 mt-0.5">
+                            {formatDate(tx.created_at)} • User: {tx.user_id?.slice(0, 8)}…
+                            {tx.provider === 'moolre' ? ' • Moolre' : ''}
+                          </p>
+                          {tx.failure_reason && !isApproved && (
+                            <p className="text-[10px] text-red-400/90 mt-1">{tx.failure_reason}</p>
+                          )}
                         </div>
-                        <p className="text-[11px] text-zinc-500 mt-1">
-                          {formatDate(tx.created_at)} • User: {tx.user_id.slice(0, 8)}…
-                        </p>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-bold text-yellow-400">₵{tx.amount_ghs}</p>
+                          <p className="text-[10px] font-bold text-zinc-400">+{tx.tokens} tokens</p>
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm font-bold text-yellow-400">₵{tx.amount_ghs}</p>
-                        <p className="text-[10px] font-bold text-zinc-400">+{tx.tokens} tokens</p>
-                      </div>
-                    </div>
-                    
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        onClick={() => handleTransactionAction(tx.id, 'reject')}
-                        disabled={isProcessing}
-                        className="flex-1 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-[11px] font-bold uppercase tracking-wider hover:bg-red-500/20 transition-colors disabled:opacity-50"
-                      >
-                        Reject
-                      </button>
-                      <button
-                        onClick={() => handleTransactionAction(tx.id, 'approve')}
-                        disabled={isProcessing}
-                        className="flex-1 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-500/20 transition-colors disabled:opacity-50 flex justify-center items-center gap-2"
-                      >
-                        {isProcessing && <Loader2 size={12} className="animate-spin" />}
-                        Approve
-                      </button>
-                    </div>
-                  </motion.div>
-                );
-              })}
+
+                      {isPending && (
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            onClick={() => handleTransactionAction(tx.id, 'reject')}
+                            disabled={isProcessing}
+                            className="flex-1 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-[11px] font-bold uppercase tracking-wider hover:bg-red-500/20 transition-colors disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                          <button
+                            onClick={() => handleTransactionAction(tx.id, 'approve')}
+                            disabled={isProcessing}
+                            className="flex-1 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-500/20 transition-colors disabled:opacity-50 flex justify-center items-center gap-2"
+                          >
+                            {isProcessing && <Loader2 size={12} className="animate-spin" />}
+                            Manual Approve
+                          </button>
+                        </div>
+                      )}
+                    </motion.div>
+                  );
+                })
+              )}
             </div>
-          )
-        )}
+          );
+        })()}
       </div>
     </motion.div>
   );

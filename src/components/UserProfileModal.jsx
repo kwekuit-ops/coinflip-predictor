@@ -71,7 +71,9 @@ const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = 
   const StatusBadge = ({ status }) => {
     switch (status) {
       case 'approved':
-        return <span className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 uppercase"><CheckCircle2 size={10} /> Approved</span>;
+        return <span className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 uppercase"><CheckCircle2 size={10} /> Paid</span>;
+      case 'failed':
+        return <span className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 uppercase"><XCircle size={10} /> Failed</span>;
       case 'rejected':
         return <span className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 uppercase"><XCircle size={10} /> Rejected</span>;
       default:
@@ -180,12 +182,17 @@ const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = 
                   <div className="space-y-2">
                     {transactions.map(tx => (
                       <div key={tx.id} className="bg-white/[0.03] border border-white/5 rounded-xl p-3 flex justify-between items-center">
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
+                        <div className="min-w-0 pr-2">
+                          <div className="flex items-center gap-1.5 flex-wrap mb-1">
                             <span className="text-sm font-bold text-white">+{tx.tokens} tokens</span>
                             <StatusBadge status={tx.status} />
+                            {tx.channel && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/8 text-zinc-300 uppercase">
+                                {tx.channel}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[10px] text-zinc-500 font-mono">{tx.tx_id}</p>
+                          <p className="text-[10px] text-zinc-500 font-mono truncate">{tx.external_ref || tx.tx_id}</p>
                         </div>
                         <div className="text-right">
                           <p className="text-xs font-semibold text-yellow-400">₵{tx.amount_ghs}</p>
