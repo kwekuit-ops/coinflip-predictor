@@ -232,6 +232,10 @@ export async function callMoolreAccountTransactions(limit = 25) {
 const ALLOWED_ORIGINS = new Set([
   'https://www.flippcord.fun',
   'https://flippcord.fun',
+  'https://www.predictacord.com',
+  'https://predictacord.com',
+  'https://www.flipcord.com',
+  'https://flipcord.com',
   'https://probability-sim-app.vercel.app',
 ]);
 
