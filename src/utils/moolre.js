@@ -99,6 +99,21 @@ async function postMoolreApi(endpoint, payload, fallbackError) {
 }
 
 /**
+ * Creates a dynamic Moolre Hosted Checkout URL (/embed/link) via Vercel Serverless API.
+ */
+export async function createMoolreCheckoutLink({ packageId, phone } = {}) {
+  return postMoolreApi(
+    '/api/moolre-payment',
+    {
+      action: 'create_link',
+      packageId,
+      phone,
+    },
+    'Could not connect to the Moolre checkout server. Please try again.'
+  );
+}
+
+/**
  * Starts a Moolre Direct Mobile Money payment via Vercel Serverless API (/api/moolre-payment).
  */
 export async function initiateMoolrePayment({ packageId, channel, phone }) {
@@ -137,5 +152,16 @@ export async function checkMoolrePaymentStatus(paymentToken) {
     '/api/moolre-status',
     { paymentToken },
     'Could not check payment status right now.'
+  );
+}
+
+/**
+ * Manually verifies a Moolre Transaction ID / MoMo Reference and auto-credits tokens when confirmed.
+ */
+export async function verifyManualMoolreTransaction({ paymentToken, packageId, manualTxId }) {
+  return postMoolreApi(
+    '/api/moolre-status',
+    { paymentToken, packageId, manualTxId },
+    'Could not verify Transaction ID right now. Please try again.'
   );
 }

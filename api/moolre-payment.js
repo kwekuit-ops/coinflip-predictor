@@ -3,8 +3,10 @@ import {
   CREDIT_PACKAGES,
   VALID_CHANNELS,
   normalizeGhanaPhone,
+  getMoolreConfig,
   getAuthenticatedSupabase,
   getSupabaseAdmin,
+  callMoolreEmbedLink,
   callMoolrePayment,
   signPaymentToken,
   verifyPaymentToken,
@@ -26,7 +28,106 @@ export default async function handler(req, res) {
 
     const supabaseAdmin = getSupabaseAdmin();
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const action = String(body.action || 'initiate');
+    const action = String(body.action || 'create_link');
+
+    // ── ACTION 0: CREATE MOOLRE HOSTED CHECKOUT LINK (/embed/link) ──
+    if (action === 'create_link') {
+      const packageId = Number(body.packageId);
+      const pkg = CREDIT_PACKAGES[packageId];
+      if (!pkg) {
+        return res.status(400).json({ ok: false, message: 'Invalid token package selected.' });
+      }
+
+      const shortRand = crypto.randomBytes(4).toString('hex').toUpperCase();
+      const externalRef = `CFP-${Date.now()}-${shortRand}`;
+      const amountStr = pkg.price.toFixed(2);
+      const payerPhone = normalizeGhanaPhone(body.phone) || 'Moolre Checkout';
+      const userEmail =
+        user.email && user.email.includes('@') ? user.email : 'payments@flippcord.fun';
+
+      if (supabaseAdmin) {
+        const { error: insertErr } = await supabaseAdmin.from('momo_transactions').insert({
+          tx_id: externalRef.toLowerCase(),
+          external_ref: externalRef,
+          provider: 'moolre',
+          channel: 'HOSTED',
+          momo_phone: payerPhone,
+          momo_name: 'Moolre Checkout',
+          amount_ghs: pkg.price,
+          tokens: pkg.amount,
+          package_label: pkg.label,
+          user_id: user.id,
+          status: 'pending',
+        });
+        if (insertErr) {
+          console.error('Failed to pre-create pending checkout transaction:', insertErr.message);
+        }
+      }
+
+      const paymentToken = signPaymentToken({
+        externalRef,
+        userId: user.id,
+        packageId: pkg.id,
+        channel: 'HOSTED',
+        phone: payerPhone,
+        amount: pkg.price,
+        tokens: pkg.amount,
+        label: pkg.label,
+        iat: Date.now(),
+      });
+
+      const linkResp = await callMoolreEmbedLink({
+        amount: amountStr,
+        email: userEmail,
+        externalref: externalRef,
+      });
+
+      const checkoutUrl = linkResp?.data?.authorization_url || '';
+      const code = String(linkResp?.code || '').toUpperCase();
+
+      if (checkoutUrl) {
+        return res.status(200).json({
+          ok: true,
+          step: 'checkout_ready',
+          checkoutUrl,
+          externalRef,
+          paymentToken,
+          code: code || 'POS09',
+        });
+      }
+
+      const failMsg = linkResp?.message || 'Could not generate Moolre checkout session. Please try again.';
+      const detailedFailMsg = code ? `${failMsg} (${code})` : failMsg;
+      const cfg = getMoolreConfig();
+      console.error('Moolre embed link failed:', {
+        externalRef,
+        code,
+        status: linkResp?.status,
+        message: linkResp?.message,
+        configCheck: {
+          baseUrl: cfg.baseUrl,
+          apiUser: cfg.apiUser,
+          accountNumberLast4: cfg.accountNumber.slice(-4),
+          accountNumberLen: cfg.accountNumber.length,
+          pubKeyLen: cfg.apiPubKey.length,
+        },
+      });
+
+      if (supabaseAdmin) {
+        await supabaseAdmin.rpc('fail_moolre_transaction', {
+          p_external_ref: externalRef,
+          p_reason: detailedFailMsg,
+        });
+      }
+
+      return res.status(200).json({
+        ok: false,
+        step: 'failed',
+        externalRef,
+        code,
+        message: failMsg,
+      });
+    }
 
     // ── ACTION 1: INITIATE MOBILE MONEY PROMPT ───────────────────
     if (action === 'initiate') {
@@ -127,10 +228,26 @@ export default async function handler(req, res) {
       }
 
       const failMsg = moolreResp.message || 'Could not initiate mobile money payment. Please try again.';
+      const detailedFailMsg = code ? `${failMsg} (${code})` : failMsg;
+      const cfg = getMoolreConfig();
+      console.error('Moolre initiate failed:', {
+        externalRef,
+        channel,
+        code,
+        status: moolreResp.status,
+        message: moolreResp.message,
+        configCheck: {
+          baseUrl: cfg.baseUrl,
+          apiUser: cfg.apiUser,
+          accountNumberLast4: cfg.accountNumber.slice(-4),
+          accountNumberLen: cfg.accountNumber.length,
+          pubKeyLen: cfg.apiPubKey.length,
+        },
+      });
       if (supabaseAdmin) {
         await supabaseAdmin.rpc('fail_moolre_transaction', {
           p_external_ref: externalRef,
-          p_reason: failMsg,
+          p_reason: detailedFailMsg,
         });
       }
 

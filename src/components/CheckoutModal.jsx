@@ -2,31 +2,29 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Zap, Loader2, CheckCircle2, AlertCircle,
-  Phone, ChevronLeft, ChevronRight, Smartphone,
-  ShieldCheck, KeyRound, RefreshCw, XCircle
+  ChevronLeft, ChevronRight, Smartphone,
+  ShieldCheck, KeyRound, RefreshCw, XCircle, ExternalLink
 } from 'lucide-react';
 import { CREDIT_PACKAGES } from '../config/packages';
 import { emailToPhone } from '../utils/phone';
 import {
-  MOOLRE_NETWORKS,
   normalizeGhanaPhone,
-  detectNetworkFromPhone,
-  getNetworkMeta,
-  initiateMoolrePayment,
-  verifyMoolreOtp,
+  createMoolreCheckoutLink,
   checkMoolrePaymentStatus,
+  verifyManualMoolreTransaction,
 } from '../utils/moolre';
 
-const POLL_INTERVAL_MS = 4000;
-const MAX_POLL_ATTEMPTS = 45; // ~3 minutes of automatic polling
+const INITIAL_POLL_DELAY_MS = 2500;
+const POLL_INTERVAL_MS = 3500;
+const MAX_POLL_ATTEMPTS = 100; // ~6 minutes of automatic polling
 
 // ── Package card ──────────────────────────────────────────────
-const PackageCard = ({ pkg, onSelect, disabled }) => (
+const PackageCard = ({ pkg, onSelect, disabled, loading }) => (
   <button
     type="button"
     disabled={disabled}
     onClick={() => onSelect(pkg)}
-    className={`relative w-full min-h-[72px] p-4 rounded-2xl border text-left transition-all active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed ${
+    className={`relative w-full min-h-[72px] p-4 rounded-2xl border text-left transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed ${
       pkg.popular
         ? 'bg-yellow-500/8 border-yellow-500/30 ring-1 ring-yellow-500/15'
         : 'bg-white/[0.03] border-white/8 hover:border-white/15'
@@ -43,7 +41,9 @@ const PackageCard = ({ pkg, onSelect, disabled }) => (
           <span className="font-display text-2xl font-bold text-white">{pkg.amount}</span>
           <span className="text-xs font-semibold text-yellow-400">tokens</span>
         </div>
-        <p className="text-[11px] text-zinc-500 mt-0.5">{pkg.label} pack</p>
+        <p className="text-[11px] text-zinc-500 mt-0.5">
+          {loading ? 'Opening Moolre Checkout…' : `${pkg.label} pack`}
+        </p>
       </div>
       <div className="text-right shrink-0">
         <p className="font-display text-xl font-bold text-white">₵{pkg.price}</p>
@@ -53,50 +53,44 @@ const PackageCard = ({ pkg, onSelect, disabled }) => (
         </div>
       </div>
     </div>
-    <div className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-600">
-      <ChevronRight size={16} />
+    <div className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500">
+      {loading ? <Loader2 size={16} className="animate-spin text-yellow-400" /> : <ChevronRight size={16} />}
     </div>
   </button>
 );
 
 // ── Main modal ────────────────────────────────────────────────
 const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
-  // 'packages' | 'pay' | 'otp' | 'awaiting' | 'done' | 'failed'
+  // 'packages' | 'checkout' | 'manual' | 'done' | 'failed'
   const [step, setStep] = useState('packages');
   const [selectedPkg, setSelectedPkg] = useState(null);
-  const [channel, setChannel] = useState('MTN');
-  const [momoPhone, setMomoPhone] = useState('');
-  const [otpCode, setOtpCode] = useState('');
+  const [loadingPkgId, setLoadingPkgId] = useState(null);
+  const [checkoutUrl, setCheckoutUrl] = useState('');
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const [externalRef, setExternalRef] = useState('');
   const [paymentToken, setPaymentToken] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [manualTxId, setManualTxId] = useState('');
+  const [verifyingManual, setVerifyingManual] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [creditedBalance, setCreditedBalance] = useState(null);
   const [status, setStatus] = useState({ type: '', message: '' });
 
+  const initialTimerRef = useRef(null);
   const pollTimerRef = useRef(null);
   const pollCountRef = useRef(0);
   const completedRef = useRef(false);
 
   const stopPolling = useCallback(() => {
+    if (initialTimerRef.current) {
+      clearTimeout(initialTimerRef.current);
+      initialTimerRef.current = null;
+    }
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
   }, []);
-
-  // Pre-fill phone & network from user's account phone when opening
-  const prefillUserPhone = useCallback(() => {
-    if (!user?.email) return;
-    const accountPhone = emailToPhone(user.email);
-    const normalized = normalizeGhanaPhone(accountPhone);
-    if (normalized) {
-      setMomoPhone(normalized);
-      const detected = detectNetworkFromPhone(normalized);
-      if (detected) setChannel(detected);
-    }
-  }, [user]);
 
   const reset = useCallback(() => {
     stopPolling();
@@ -104,10 +98,13 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
     completedRef.current = false;
     setStep('packages');
     setSelectedPkg(null);
-    setOtpCode('');
+    setLoadingPkgId(null);
+    setCheckoutUrl('');
+    setIframeLoaded(false);
     setExternalRef('');
     setPaymentToken('');
-    setSubmitting(false);
+    setManualTxId('');
+    setVerifyingManual(false);
     setCheckingStatus(false);
     setPollTimedOut(false);
     setCreditedBalance(null);
@@ -122,31 +119,19 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
   }, [isOpen, stopPolling]);
 
   const handleClose = useCallback(() => {
-    if (submitting) return;
+    if (loadingPkgId !== null || verifyingManual) return;
     reset();
     onClose();
-  }, [submitting, reset, onClose]);
-
-  const handleSelectPackage = (pkg) => {
-    setSelectedPkg(pkg);
-    setStatus({ type: '', message: '' });
-    if (!momoPhone) prefillUserPhone();
-    setStep('pay');
-  };
-
-  const handlePhoneChange = (e) => {
-    const val = e.target.value;
-    setMomoPhone(val);
-    const detected = detectNetworkFromPhone(val);
-    if (detected) setChannel(detected);
-  };
+  }, [loadingPkgId, verifyingManual, reset, onClose]);
 
   const handlePaymentConfirmed = useCallback(
-    (newCredits, addedTokens) => {
+    (newCredits, addedTokens, confirmedRef) => {
       if (completedRef.current) return;
       completedRef.current = true;
       stopPolling();
+      if (confirmedRef) setExternalRef(confirmedRef);
       setCreditedBalance(newCredits);
+      setStatus({ type: '', message: '' });
       setStep('done');
       if (onPaymentSuccess) {
         onPaymentSuccess(newCredits, addedTokens);
@@ -155,17 +140,24 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
     [stopPolling, onPaymentSuccess]
   );
 
-  // Run a single status check against Moolre via Vercel API
+  // Run a single live status check against Moolre via Vercel API
   const runStatusCheck = useCallback(
     async (token, { silent = false } = {}) => {
       if (!token || completedRef.current) return;
-      if (!silent) setCheckingStatus(true);
+      if (!silent) {
+        setCheckingStatus(true);
+        setStatus({ type: '', message: '' });
+      }
       try {
         const res = await checkMoolrePaymentStatus(token);
         if (!res) return;
 
         if (res.txStatus === 'approved') {
-          handlePaymentConfirmed(res.credits, res.tokens ?? selectedPkg?.amount ?? 0);
+          handlePaymentConfirmed(
+            res.credits,
+            res.tokens ?? selectedPkg?.amount ?? 0,
+            res.externalRef
+          );
         } else if (res.txStatus === 'failed') {
           stopPolling();
           setStatus({
@@ -176,14 +168,14 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
         } else if (!silent) {
           setStatus({
             type: 'info',
-            message: 'Still waiting for approval on your phone. Enter your MoMo PIN to finish.',
+            message: 'Payment not yet confirmed. Complete the MoMo prompt or tap Manual ID if you already paid.',
           });
         }
       } catch (err) {
         if (!silent) {
           setStatus({
             type: 'error',
-            message: err.message || 'Could not check status right now.',
+            message: err.message || 'Could not check payment status right now.',
           });
         }
       } finally {
@@ -193,9 +185,9 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
     [handlePaymentConfirmed, selectedPkg, stopPolling]
   );
 
-  // Automatic polling while awaiting phone PIN approval
+  // Background auto-polling while the Moolre checkout iframe is open
   useEffect(() => {
-    if (step !== 'awaiting' || !paymentToken) {
+    if (step !== 'checkout' || !paymentToken) {
       stopPolling();
       return;
     }
@@ -203,7 +195,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
     completedRef.current = false;
     pollCountRef.current = 0;
 
-    pollTimerRef.current = setInterval(() => {
+    const tick = () => {
       pollCountRef.current += 1;
       if (pollCountRef.current > MAX_POLL_ATTEMPTS) {
         stopPolling();
@@ -211,119 +203,113 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
         return;
       }
       runStatusCheck(paymentToken, { silent: true });
-    }, POLL_INTERVAL_MS);
+    };
+
+    initialTimerRef.current = setTimeout(() => {
+      tick();
+      pollTimerRef.current = setInterval(tick, POLL_INTERVAL_MS);
+    }, INITIAL_POLL_DELAY_MS);
 
     return () => stopPolling();
   }, [step, paymentToken, runStatusCheck, stopPolling]);
 
-  // Step 2 submit: initiate Moolre Direct MoMo collection
-  const handleInitiate = async (e) => {
-    e.preventDefault();
-    const normalized = normalizeGhanaPhone(momoPhone);
-    if (!normalized) {
-      setStatus({
-        type: 'error',
-        message: 'Enter a valid 10-digit Ghana Mobile Money number (e.g. 0241234567).',
-      });
-      return;
-    }
-
-    setMomoPhone(normalized);
-    setSubmitting(true);
+  // Step 1 → Step 2: Generate dynamic Moolre Hosted Checkout URL via /api/moolre-payment
+  const handleSelectPackage = async (pkg) => {
+    setSelectedPkg(pkg);
+    setLoadingPkgId(pkg.id);
     setStatus({ type: '', message: '' });
+    setPollTimedOut(false);
+    setIframeLoaded(false);
+
+    const accountPhone = user?.email ? normalizeGhanaPhone(emailToPhone(user.email)) : null;
 
     try {
-      const res = await initiateMoolrePayment({
-        packageId: selectedPkg.id,
-        channel,
-        phone: normalized,
+      const res = await createMoolreCheckoutLink({
+        packageId: pkg.id,
+        phone: accountPhone || undefined,
       });
 
-      if (res?.externalRef) setExternalRef(res.externalRef);
-      if (res?.paymentToken) setPaymentToken(res.paymentToken);
-
-      if (res?.step === 'otp_required') {
-        setOtpCode('');
-        setStatus({
-          type: 'info',
-          message: res.message || 'Enter the SMS verification code sent to your phone.',
-        });
-        setStep('otp');
-      } else if (res?.step === 'prompt_sent') {
-        setPollTimedOut(false);
-        setStatus({ type: '', message: '' });
-        setStep('awaiting');
+      if (res?.step === 'checkout_ready' && res?.checkoutUrl) {
+        setCheckoutUrl(res.checkoutUrl);
+        setExternalRef(res.externalRef || '');
+        setPaymentToken(res.paymentToken || '');
+        setStep('checkout');
       } else {
+        const errText = res?.message || 'Could not open Moolre checkout. Please try again.';
         setStatus({
           type: 'error',
-          message: res?.message || 'Could not send payment prompt. Please try again.',
+          message: res?.code ? `${errText} (${res.code})` : errText,
         });
       }
     } catch (err) {
       setStatus({
         type: 'error',
-        message: err.message || 'Payment initiation failed. Please try again.',
+        message: err.message || 'Could not connect to Moolre checkout. Please try again.',
       });
     } finally {
-      setSubmitting(false);
+      setLoadingPkgId(null);
     }
   };
 
-  // Step 3 submit: verify SMS OTP & trigger prompt
-  const handleVerifyOtp = async (e) => {
+  // Step 3 submit: Manual Transaction ID verification
+  const handleManualVerify = async (e) => {
     e.preventDefault();
-    const cleanedOtp = otpCode.trim().replace(/\s+/g, '');
-    if (cleanedOtp.length < 4) {
-      setStatus({ type: 'error', message: 'Enter the verification code sent to your SMS.' });
+    const cleaned = manualTxId.trim();
+    if (cleaned.length < 4) {
+      setStatus({
+        type: 'error',
+        message: 'Enter a valid Transaction ID or MoMo Reference (at least 4 characters).',
+      });
       return;
     }
 
-    setSubmitting(true);
+    setVerifyingManual(true);
     setStatus({ type: '', message: '' });
 
     try {
-      const res = await verifyMoolreOtp({
-        paymentToken,
-        otpCode: cleanedOtp,
+      const res = await verifyManualMoolreTransaction({
+        paymentToken: paymentToken || undefined,
+        packageId: selectedPkg?.id,
+        manualTxId: cleaned,
       });
 
-      if (res?.step === 'prompt_sent') {
-        setPollTimedOut(false);
-        setStatus({ type: '', message: '' });
-        setStep('awaiting');
-      } else if (res?.step === 'otp_invalid') {
-        setStatus({
-          type: 'error',
-          message: res.message || 'Invalid verification code. Please check your SMS and try again.',
-        });
+      if (res?.txStatus === 'approved') {
+        handlePaymentConfirmed(
+          res.credits,
+          res.tokens ?? selectedPkg?.amount ?? 0,
+          res.externalRef || cleaned
+        );
       } else {
         setStatus({
           type: 'error',
-          message: res?.message || 'Verification failed. Please try again.',
+          message:
+            res?.message ||
+            'Transaction ID not found or unverified. Make sure payment is complete and try again.',
         });
-        if (res?.step === 'failed') setStep('failed');
       }
     } catch (err) {
       setStatus({
         type: 'error',
-        message: err.message || 'Could not verify code. Please try again.',
+        message: err.message || 'Could not verify Transaction ID right now.',
       });
     } finally {
-      setSubmitting(false);
+      setVerifyingManual(false);
     }
   };
 
-  const handleRetry = () => {
+  const handleBackToPackages = () => {
     stopPolling();
+    setCheckoutUrl('');
+    setIframeLoaded(false);
     setExternalRef('');
     setPaymentToken('');
-    setOtpCode('');
+    setManualTxId('');
     setPollTimedOut(false);
     setStatus({ type: '', message: '' });
-    setStep('pay');
+    setStep('packages');
   };
 
-  const activeNetwork = getNetworkMeta(channel);
+  const isCheckoutStep = step === 'checkout';
 
   const inputClass =
     'w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-yellow-500/40 focus:ring-1 focus:ring-yellow-500/20 transition-colors min-h-[48px]';
@@ -331,27 +317,37 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          className={`fixed inset-0 z-[100] flex justify-center ${
+            isCheckoutStep ? 'items-stretch sm:items-center p-0 sm:p-4' : 'items-end sm:items-center p-0 sm:p-4'
+          }`}
+        >
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={handleClose}
-            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
           />
 
           {/* Sheet */}
           <motion.div
             key={step}
-            initial={{ opacity: 0, y: 40 }}
+            initial={{ opacity: 0, y: 28 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 40 }}
+            exit={{ opacity: 0, y: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full sm:max-w-md max-h-[94dvh] sm:max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-white/8 bg-[#111114] shadow-2xl overflow-hidden"
+            className={`relative flex flex-col border border-white/8 bg-[#111114] shadow-2xl overflow-hidden ${
+              isCheckoutStep
+                ? 'w-full h-[100dvh] sm:h-[90dvh] sm:max-w-2xl sm:rounded-3xl'
+                : 'w-full sm:max-w-md max-h-[94dvh] sm:max-h-[88dvh] rounded-t-3xl sm:rounded-3xl'
+            }`}
           >
-            {/* Mobile handle */}
-            <div className="sm:hidden w-10 h-1 bg-white/15 rounded-full mx-auto mt-3 mb-1 shrink-0" />
+            {/* Mobile handle (hidden in full-screen checkout) */}
+            {!isCheckoutStep && (
+              <div className="sm:hidden w-10 h-1 bg-white/15 rounded-full mx-auto mt-3 mb-1 shrink-0" />
+            )}
 
             {/* Top accent */}
             <div className="h-1 bg-gradient-to-r from-transparent via-yellow-500/70 to-transparent shrink-0" />
@@ -366,13 +362,14 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                     </div>
                     <div>
                       <h3 className="font-display text-lg font-bold text-white tracking-tight">Get Tokens</h3>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">Instant Mobile Money · Powered by Moolre</p>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">Moolre Checkout · Instant MoMo Credit</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="touch-target w-11 h-11 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-500 active:bg-white/15 transition-colors"
+                    disabled={loadingPkgId !== null}
+                    className="touch-target w-11 h-11 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-500 active:bg-white/15 transition-colors disabled:opacity-40"
                     aria-label="Close"
                   >
                     <X size={20} />
@@ -381,11 +378,32 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
 
                 <div className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-5 py-4 space-y-3">
                   <p className="text-[11px] text-zinc-500 font-medium">
-                    Select a package — tokens credit automatically after MoMo approval:
+                    Select a package to open Moolre Checkout — tokens credit automatically once approved:
                   </p>
+
                   {CREDIT_PACKAGES.map((pkg) => (
-                    <PackageCard key={pkg.id} pkg={pkg} onSelect={handleSelectPackage} />
+                    <PackageCard
+                      key={pkg.id}
+                      pkg={pkg}
+                      onSelect={handleSelectPackage}
+                      disabled={loadingPkgId !== null}
+                      loading={loadingPkgId === pkg.id}
+                    />
                   ))}
+
+                  <AnimatePresence>
+                    {status.message && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0 }}
+                        className="flex items-start gap-2 text-xs font-medium px-3 py-2.5 rounded-xl border text-red-400 bg-red-500/10 border-red-500/20"
+                      >
+                        <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                        <span>{status.message}</span>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
 
                 <p className="shrink-0 px-4 py-3 text-[10px] text-center text-zinc-500 border-t border-white/5 leading-normal">
@@ -394,33 +412,168 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
               </>
             )}
 
-            {/* ── STEP 2: ENTER NETWORK & PHONE ── */}
-            {step === 'pay' && selectedPkg && (
+            {/* ── STEP 2: MOOLRE HOSTED CHECKOUT IFRAME ── */}
+            {step === 'checkout' && selectedPkg && (
+              <>
+                <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-white/8 bg-[#141418] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={handleBackToPackages}
+                      className="touch-target w-9 h-9 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-300 active:bg-white/10 shrink-0"
+                      title="Back to packages"
+                      aria-label="Back to packages"
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <span className="text-xs font-bold text-white truncate">
+                          ₵{selectedPkg.price} · +{selectedPkg.amount} tokens
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-zinc-500 truncate">
+                        Auto-crediting once MoMo is approved
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => runStatusCheck(paymentToken, { silent: false })}
+                      disabled={checkingStatus}
+                      className="h-9 px-2.5 rounded-xl bg-yellow-500/15 border border-yellow-500/35 text-yellow-300 text-[11px] font-bold flex items-center gap-1.5 active:scale-[0.98] disabled:opacity-50"
+                      title="Check payment status now"
+                    >
+                      {checkingStatus ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <RefreshCw size={13} />
+                      )}
+                      <span className="hidden sm:inline">Verify</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatus({ type: '', message: '' });
+                        setStep('manual');
+                      }}
+                      className="h-9 px-2.5 rounded-xl bg-white/5 border border-white/10 text-zinc-300 text-[11px] font-semibold flex items-center gap-1 active:bg-white/10"
+                      title="Enter Transaction ID manually"
+                    >
+                      <KeyRound size={12} />
+                      <span>Manual ID</span>
+                    </button>
+
+                    {checkoutUrl && (
+                      <a
+                        href={checkoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 text-zinc-400 hover:text-white flex items-center justify-center"
+                        title="Open Moolre Checkout in new tab"
+                        aria-label="Open Moolre Checkout in new tab"
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleClose}
+                      className="w-9 h-9 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-400 active:bg-white/15"
+                      aria-label="Close"
+                    >
+                      <X size={17} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Inline status bar when user taps Verify or polling times out */}
+                {(status.message || pollTimedOut) && (
+                  <div
+                    className={`shrink-0 px-3.5 py-2 text-[11px] font-medium flex items-center justify-between gap-2 border-b ${
+                      status.type === 'error'
+                        ? 'bg-red-500/10 border-red-500/20 text-red-300'
+                        : 'bg-blue-500/10 border-blue-500/20 text-blue-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertCircle size={13} className="shrink-0" />
+                      <span className="truncate">
+                        {status.message || 'Auto-check paused. Tap Verify or Manual ID once you finish paying.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatus({ type: '', message: '' });
+                        setPollTimedOut(false);
+                      }}
+                      className="text-[10px] opacity-70 hover:opacity-100 shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+
+                {/* Embedded Moolre POS Checkout Terminal */}
+                <div className="relative flex-1 bg-white">
+                  {!iframeLoaded && (
+                    <div className="absolute inset-0 bg-[#111114] flex flex-col items-center justify-center gap-3 z-10">
+                      <Loader2 className="w-8 h-8 text-yellow-400 animate-spin" />
+                      <p className="text-xs font-medium text-zinc-400">Loading Moolre Checkout…</p>
+                    </div>
+                  )}
+                  <iframe
+                    src={checkoutUrl}
+                    title="Moolre Checkout Terminal"
+                    onLoad={() => setIframeLoaded(true)}
+                    allow="payment *"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+
+                <div className="shrink-0 px-3 py-2 bg-[#111114] border-t border-white/5 flex items-center justify-between text-[10px] text-zinc-500">
+                  <div className="flex items-center gap-1.5">
+                    <ShieldCheck size={12} className="text-emerald-400" />
+                    <span>Secured by Moolre</span>
+                  </div>
+                  {externalRef && <span className="font-mono text-zinc-600">Ref: {externalRef}</span>}
+                </div>
+              </>
+            )}
+
+            {/* ── STEP 3: MANUAL TRANSACTION ID VERIFICATION ── */}
+            {step === 'manual' && selectedPkg && (
               <>
                 <div className="shrink-0 px-4 sm:px-5 pt-4 sm:pt-5 pb-3 border-b border-white/5 flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setStatus({ type: '', message: '' });
-                      setStep('packages');
+                      setStep(checkoutUrl ? 'checkout' : 'packages');
                     }}
-                    disabled={submitting}
+                    disabled={verifyingManual}
                     className="touch-target w-10 h-10 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-400 disabled:opacity-40"
                   >
                     <ChevronLeft size={20} />
                   </button>
                   <div className="flex-1 min-w-0">
                     <h3 className="font-display text-base font-bold text-white tracking-tight">
-                      Pay ₵{selectedPkg.price} via Mobile Money
+                      Verify Transaction ID
                     </h3>
-                    <p className="text-[11px] text-emerald-400 font-medium">
-                      Instant credit: +{selectedPkg.amount} tokens ({selectedPkg.label})
+                    <p className="text-[11px] text-zinc-500">
+                      {selectedPkg.amount} tokens · Expected ₵{selectedPkg.price} GHS
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleClose}
-                    disabled={submitting}
+                    disabled={verifyingManual}
                     className="touch-target w-10 h-10 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-500 disabled:opacity-40"
                     aria-label="Close"
                   >
@@ -428,8 +581,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                   </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-5 py-4 space-y-4">
-                  {/* Order Summary */}
+                <div className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-5 py-5 space-y-4">
                   <div className="rounded-2xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3 flex items-center justify-between">
                     <div>
                       <p className="text-[10px] font-bold text-yellow-400 uppercase tracking-wider">
@@ -445,171 +597,30 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                     </div>
                   </div>
 
-                  <form onSubmit={handleInitiate} className="space-y-4">
-                    {/* Network selector */}
-                    <div>
-                      <label className="text-[10px] font-semibold text-zinc-500 mb-2 block uppercase tracking-wider">
-                        Select Mobile Money Network
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {MOOLRE_NETWORKS.map((net) => {
-                          const active = channel === net.id;
-                          return (
-                            <button
-                              key={net.id}
-                              type="button"
-                              disabled={submitting}
-                              onClick={() => setChannel(net.id)}
-                              className={`py-3 px-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 ${
-                                active
-                                  ? net.activeClass
-                                  : 'bg-white/[0.03] border-white/8 text-zinc-400 hover:border-white/15'
-                              }`}
-                            >
-                              <span className={`w-2.5 h-2.5 rounded-full ${net.dotClass}`} />
-                              <span>{net.short}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Phone number */}
+                  <form onSubmit={handleManualVerify} className="space-y-4">
                     <div>
                       <label className="text-[10px] font-semibold text-zinc-500 mb-1.5 block uppercase tracking-wider">
-                        {activeNetwork.name} Number
-                      </label>
-                      <div className="relative">
-                        <Phone
-                          size={14}
-                          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
-                        />
-                        <input
-                          type="tel"
-                          inputMode="tel"
-                          value={momoPhone}
-                          onChange={handlePhoneChange}
-                          placeholder="e.g. 0241234567"
-                          className={`${inputClass} pl-9`}
-                          disabled={submitting}
-                          maxLength={15}
-                          autoFocus
-                        />
-                      </div>
-                      <p className="text-[10px] text-zinc-500 mt-1.5">
-                        A payment prompt will pop up directly on this phone for you to enter your MoMo PIN.
-                      </p>
-                    </div>
-
-                    {/* Status alert */}
-                    <AnimatePresence>
-                      {status.message && (
-                        <motion.div
-                          initial={{ opacity: 0, y: -4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0 }}
-                          className={`flex items-start gap-2 text-xs font-medium px-3 py-2.5 rounded-xl border ${
-                            status.type === 'error'
-                              ? 'text-red-400 bg-red-500/10 border-red-500/20'
-                              : 'text-blue-300 bg-blue-500/10 border-blue-500/20'
-                          }`}
-                        >
-                          <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                          <span>{status.message}</span>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-
-                    {/* Submit */}
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-sm font-black border border-yellow-400/30 shadow-[0_8px_24px_rgba(234,179,8,0.3)] active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {submitting ? (
-                        <>
-                          <Loader2 size={16} className="animate-spin" />
-                          Sending Payment Prompt…
-                        </>
-                      ) : (
-                        <>
-                          <Zap size={16} />
-                          Pay ₵{selectedPkg.price} with {activeNetwork.short}
-                        </>
-                      )}
-                    </button>
-
-                    <div className="flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
-                      <ShieldCheck size={12} className="text-emerald-400" />
-                      <span>Direct prompt via Moolre · Automatic instant crediting</span>
-                    </div>
-                  </form>
-                </div>
-              </>
-            )}
-
-            {/* ── STEP 3: FIRST-TIME SMS OTP VERIFICATION (TP14) ── */}
-            {step === 'otp' && selectedPkg && (
-              <>
-                <div className="shrink-0 px-4 sm:px-5 pt-4 sm:pt-5 pb-3 border-b border-white/5 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    disabled={submitting}
-                    className="touch-target w-10 h-10 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-400 disabled:opacity-40"
-                  >
-                    <ChevronLeft size={20} />
-                  </button>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-display text-base font-bold text-white tracking-tight">
-                      Verify Your Number
-                    </h3>
-                    <p className="text-[11px] text-zinc-500">One-time SMS check for {momoPhone}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    disabled={submitting}
-                    className="touch-target w-10 h-10 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center text-zinc-500 disabled:opacity-40"
-                    aria-label="Close"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-5 py-5 space-y-4">
-                  <div className="rounded-2xl border border-blue-500/20 bg-blue-500/8 p-4 flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-blue-500/20 flex items-center justify-center shrink-0">
-                      <KeyRound size={18} className="text-blue-400" />
-                    </div>
-                    <div className="text-xs text-zinc-300 leading-relaxed">
-                      Moolre sent a verification code via SMS to{' '}
-                      <span className="font-bold text-white">{momoPhone}</span>. Enter it below to receive
-                      the ₵{selectedPkg.price} payment prompt.
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleVerifyOtp} className="space-y-4">
-                    <div>
-                      <label className="text-[10px] font-semibold text-zinc-500 mb-1.5 block uppercase tracking-wider">
-                        SMS Verification Code
+                        Moolre Transaction ID / MoMo Reference
                       </label>
                       <input
                         type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Enter SMS code (e.g. 123456)"
-                        className={`${inputClass} text-center font-mono text-lg tracking-[0.3em] font-bold`}
-                        disabled={submitting}
-                        maxLength={8}
+                        value={manualTxId}
+                        onChange={(e) => {
+                          setManualTxId(e.target.value);
+                          setStatus({ type: '', message: '' });
+                        }}
+                        placeholder="e.g. 54875742 or SMS Transaction ID"
+                        className={`${inputClass} font-mono`}
+                        disabled={verifyingManual}
                         autoFocus
                       />
+                      <p className="text-[10px] text-zinc-500 mt-1.5 leading-relaxed">
+                        Paste the Transaction ID from your Moolre receipt or MoMo SMS. We verify it live with Moolre and credit your tokens immediately.
+                      </p>
                     </div>
 
                     <AnimatePresence>
-                      {status.message && status.type === 'error' && (
+                      {status.message && (
                         <motion.div
                           initial={{ opacity: 0, y: -4 }}
                           animate={{ opacity: 1, y: 0 }}
@@ -624,18 +635,18 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
 
                     <button
                       type="submit"
-                      disabled={submitting}
+                      disabled={verifyingManual || !manualTxId.trim()}
                       className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-sm font-black border border-yellow-400/30 shadow-[0_8px_24px_rgba(234,179,8,0.3)] active:scale-[0.98] transition-all disabled:opacity-50"
                     >
-                      {submitting ? (
+                      {verifyingManual ? (
                         <>
                           <Loader2 size={16} className="animate-spin" />
-                          Verifying &amp; Sending Prompt…
+                          Verifying with Moolre…
                         </>
                       ) : (
                         <>
                           <CheckCircle2 size={16} />
-                          Verify &amp; Pay ₵{selectedPkg.price}
+                          Verify &amp; Credit {selectedPkg.amount} Tokens
                         </>
                       )}
                     </button>
@@ -644,95 +655,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
               </>
             )}
 
-            {/* ── STEP 4: AWAITING USSD PIN APPROVAL ── */}
-            {step === 'awaiting' && selectedPkg && (
-              <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-7 flex flex-col items-center text-center gap-5">
-                <div className="relative">
-                  <div className="w-20 h-20 rounded-full bg-yellow-500/15 border border-yellow-500/30 flex items-center justify-center">
-                    <Smartphone className="w-9 h-9 text-yellow-400 animate-pulse" />
-                  </div>
-                  <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#111114] border border-yellow-500/40 flex items-center justify-center">
-                    <Loader2 className="w-4 h-4 text-yellow-400 animate-spin" />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <h3 className="font-display text-xl font-black text-white">
-                    Approve Payment on Your Phone
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed max-w-xs mx-auto">
-                    We sent a <span className="text-white font-bold">₵{selectedPkg.price}</span>{' '}
-                    {activeNetwork.name} prompt to{' '}
-                    <span className="text-yellow-400 font-bold">{momoPhone}</span>. Enter your MoMo
-                    PIN to receive <span className="text-white font-bold">{selectedPkg.amount} tokens</span>{' '}
-                    instantly.
-                  </p>
-                </div>
-
-                {/* Network hint box */}
-                <div className="w-full rounded-2xl border border-white/8 bg-white/[0.03] p-3.5 text-left space-y-1.5">
-                  <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                    Didn&apos;t see the popup?
-                  </p>
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Dial <span className="font-mono font-bold text-yellow-400">{activeNetwork.dialHint}</span>
-                  </p>
-                  {externalRef && (
-                    <p className="text-[10px] text-zinc-600 font-mono pt-1">Ref: {externalRef}</p>
-                  )}
-                </div>
-
-                {status.message && (
-                  <div
-                    className={`w-full flex items-start gap-2 text-left text-xs font-medium px-3 py-2.5 rounded-xl border ${
-                      status.type === 'error'
-                        ? 'text-red-400 bg-red-500/10 border-red-500/20'
-                        : 'text-blue-300 bg-blue-500/10 border-blue-500/20'
-                    }`}
-                  >
-                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                    <span>{status.message}</span>
-                  </div>
-                )}
-
-                {pollTimedOut && (
-                  <p className="text-[11px] text-amber-400">
-                    Auto-check paused. If you just approved on your phone, tap the button below.
-                  </p>
-                )}
-
-                <div className="w-full space-y-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => runStatusCheck(paymentToken, { silent: false })}
-                    disabled={checkingStatus}
-                    className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-yellow-500/15 border border-yellow-500/30 text-yellow-300 text-xs font-bold active:scale-[0.98] transition-all disabled:opacity-50"
-                  >
-                    {checkingStatus ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" />
-                        Checking Moolre…
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw size={14} />
-                        I&apos;ve Approved — Verify Now
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="w-full py-2.5 text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
-                  >
-                    Use a different number
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ── STEP 5: SUCCESS / INSTANTLY CREDITED ── */}
+            {/* ── STEP 4: SUCCESS / INSTANTLY CREDITED ── */}
             {step === 'done' && selectedPkg && (
               <div className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center gap-5">
                 <motion.div
@@ -771,7 +694,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
               </div>
             )}
 
-            {/* ── STEP 6: FAILED ── */}
+            {/* ── STEP 5: FAILED ── */}
             {step === 'failed' && selectedPkg && (
               <div className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center gap-5">
                 <motion.div
@@ -792,15 +715,25 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                 <div className="w-full max-w-xs space-y-2">
                   <button
                     type="button"
-                    onClick={handleRetry}
+                    onClick={handleBackToPackages}
                     className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black font-black text-sm active:scale-[0.98] transition-all"
                   >
                     Try Again
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setStatus({ type: '', message: '' });
+                      setStep('manual');
+                    }}
+                    className="w-full py-2.5 text-xs font-semibold text-yellow-400/90 hover:text-yellow-300 transition-colors"
+                  >
+                    Already paid? Enter Transaction ID
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleClose}
-                    className="w-full min-h-[44px] flex items-center justify-center rounded-2xl bg-white/5 border border-white/10 text-zinc-300 font-semibold text-xs"
+                    className="w-full py-2 text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
                   >
                     Close
                   </button>

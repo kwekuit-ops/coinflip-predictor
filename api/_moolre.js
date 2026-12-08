@@ -10,12 +10,17 @@ export const CREDIT_PACKAGES = {
 
 export const VALID_CHANNELS = ['MTN', 'TELECEL', 'AT'];
 
+function cleanEnv(val, fallback = '') {
+  return String(val ?? fallback).trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+}
+
 export function getMoolreConfig() {
-  const apiUser = (process.env.MOOLRE_API_USER || '').trim();
-  const apiPubKey = (process.env.MOOLRE_API_PUBKEY || '').trim();
-  const accountNumber = (process.env.MOOLRE_ACCOUNT_NUMBER || '').trim();
-  const baseUrl = ((process.env.MOOLRE_BASE_URL || 'https://api.moolre.com').trim()).replace(/\/+$/, '');
-  const walletSecret = (process.env.MOOLRE_WALLET_SECRET || '').trim();
+  const apiUser = cleanEnv(process.env.MOOLRE_API_USER);
+  const apiPubKey = cleanEnv(process.env.MOOLRE_API_PUBKEY);
+  const apiPrivKey = cleanEnv(process.env.MOOLRE_API_KEY);
+  const accountNumber = cleanEnv(process.env.MOOLRE_ACCOUNT_NUMBER);
+  const baseUrl = cleanEnv(process.env.MOOLRE_BASE_URL, 'https://api.moolre.com').replace(/\/+$/, '');
+  const walletSecret = cleanEnv(process.env.MOOLRE_WALLET_SECRET);
 
   if (!apiUser || !apiPubKey || !accountNumber) {
     throw new Error(
@@ -23,7 +28,7 @@ export function getMoolreConfig() {
     );
   }
 
-  return { apiUser, apiPubKey, accountNumber, baseUrl, walletSecret };
+  return { apiUser, apiPubKey, apiPrivKey, accountNumber, baseUrl, walletSecret };
 }
 
 function getSigningSecret() {
@@ -143,7 +148,36 @@ export async function callMoolrePayment(payload, idempotencyKey) {
   }
 }
 
-export async function callMoolreStatus(externalRef) {
+export async function callMoolreEmbedLink(payload) {
+  const { apiUser, apiPubKey, accountNumber, baseUrl } = getMoolreConfig();
+
+  const res = await fetch(`${baseUrl}/embed/link`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-USER': apiUser,
+      'X-API-PUBKEY': apiPubKey,
+    },
+    body: JSON.stringify({
+      type: 1,
+      amount: payload.amount,
+      currency: 'GHS',
+      accountnumber: accountNumber,
+      email: payload.email || 'payments@flippcord.fun',
+      externalref: payload.externalref,
+      reusable: '0',
+    }),
+  });
+
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Unexpected checkout link response from Moolre (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
+export async function callMoolreStatus(id, idtype = 1) {
   const { apiUser, apiPubKey, accountNumber, baseUrl } = getMoolreConfig();
 
   const res = await fetch(`${baseUrl}/open/transact/status`, {
@@ -155,8 +189,8 @@ export async function callMoolreStatus(externalRef) {
     },
     body: JSON.stringify({
       type: 1,
-      idtype: 1,
-      id: externalRef,
+      idtype,
+      id,
       accountnumber: accountNumber,
     }),
   });
@@ -166,6 +200,32 @@ export async function callMoolreStatus(externalRef) {
     return JSON.parse(text);
   } catch {
     throw new Error(`Unexpected status response from Moolre (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
+export async function callMoolreAccountTransactions(limit = 25) {
+  const { apiUser, apiPrivKey, accountNumber, baseUrl } = getMoolreConfig();
+  if (!apiPrivKey) return null;
+
+  const res = await fetch(`${baseUrl}/open/account/status`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-USER': apiUser,
+      'X-API-KEY': apiPrivKey,
+    },
+    body: JSON.stringify({
+      type: 2,
+      accountnumber: accountNumber,
+      limit: String(limit),
+    }),
+  });
+
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 
