@@ -370,14 +370,15 @@ export default function HelpDeskBot({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 px-4 py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black shadow-[0_8px_28px_rgba(234,179,8,0.35)] border border-yellow-300/40 flex items-center gap-2 active:scale-95 transition-transform"
+          className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 lg:bottom-6 lg:right-6 z-40 w-11 h-11 lg:w-auto lg:h-auto lg:px-4 lg:py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black shadow-[0_8px_28px_rgba(234,179,8,0.35)] border border-yellow-300/40 flex items-center justify-center gap-2 active:scale-95 transition-transform"
           title="Open FlipCord Support"
+          aria-label="Open FlipCord Support"
         >
           <span className="relative flex items-center justify-center">
             <MessageSquare className="w-4 h-4" />
             <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-yellow-500" />
           </span>
-          <span>Support</span>
+          <span className="hidden lg:inline">Support</span>
         </button>
       )}
 

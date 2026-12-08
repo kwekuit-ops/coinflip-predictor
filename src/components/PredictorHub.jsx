@@ -144,7 +144,7 @@ export default function PredictorHub({
   onOpenDisclaimer,
 }) {
   return (
-    <div className="w-full max-w-2xl mx-auto px-3.5 sm:px-4 pt-4 pb-24 sm:pt-7 space-y-5">
+    <div className="w-full max-w-2xl mx-auto px-3.5 sm:px-4 pt-3 pb-24 sm:pt-5 space-y-4">
       {/* Compact Hero */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}

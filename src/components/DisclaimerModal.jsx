@@ -61,7 +61,7 @@ const DisclaimerModal = ({ isOpen, onClose }) => {
                 <span>1. No Guarantee of Outcomes</span>
               </div>
               <p className="text-zinc-400">
-                Probability algorithms analyze past streak patterns to generate statistical models. Coin flips and casino games utilize Independent Random Number Generators (RNG). Past outcomes do not determine future results, and accuracy is not guaranteed.
+                Probability algorithms analyze past streak patterns to generate statistical models. Coin flips, mines boards, and casino games utilize Independent Random Number Generators (RNG). Past outcomes do not determine future results, and accuracy is not guaranteed.
               </p>
             </div>
 
@@ -94,7 +94,7 @@ const DisclaimerModal = ({ isOpen, onClose }) => {
                 <span>4. Third-Party Independence</span>
               </div>
               <p className="text-zinc-400">
-                Coinflip Predictor is an independent utility and is not affiliated, endorsed, or partnered with 1win, SportyBet, Betwinner, or any gaming operators. All trademarks belong to their respective owners.
+                FlipCord (CoinFlip &amp; Mines Predictor) is an independent utility and is not affiliated, endorsed, or partnered with 1win, SportyBet, Betwinner, or any gaming operators. All trademarks belong to their respective owners.
               </p>
             </div>
           </div>
