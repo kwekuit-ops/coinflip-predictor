@@ -114,8 +114,8 @@ const PredictorPanel = ({
       {/* Header */}
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <div className="shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center">
-            <Brain className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400" />
+          <div className="shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-yellow-500/15 border border-yellow-500/25 flex items-center justify-center">
+            <Brain className="w-4 h-4 sm:w-5 sm:h-5 text-yellow-400" />
           </div>
           <div className="min-w-0">
             <p className="font-display text-sm font-bold text-white tracking-tight">AI Predictor</p>
@@ -167,7 +167,7 @@ const PredictorPanel = ({
                 {platform === p && (
                   <motion.div
                     layoutId="active-platform"
-                    className="absolute inset-0 bg-blue-500/20 rounded-lg -z-10 border border-blue-500/30 shadow-[0_0_12px_rgba(59,130,246,0.15)]"
+                    className="absolute inset-0 bg-yellow-500/15 rounded-lg -z-10 border border-yellow-500/35 shadow-[0_0_12px_rgba(234,179,8,0.15)]"
                     transition={{ type: 'spring', bounce: 0.2, duration: 0.4 }}
                   />
                 )}
@@ -352,7 +352,7 @@ const PredictorPanel = ({
                 ? 'bg-zinc-800/80 text-zinc-500 border border-white/5 cursor-not-allowed flex items-center justify-center gap-2'
                 : credits < 1
                 ? 'bg-red-500/10 text-red-400 border border-red-500/20 cursor-not-allowed'
-                : 'bg-gradient-to-r from-blue-600 to-blue-500 text-white border border-blue-400/30 shadow-[0_8px_24px_var(--accent-glow)]'
+                : 'bg-gradient-to-r from-yellow-500 to-amber-500 text-black font-black border border-yellow-300/40 shadow-[0_8px_24px_var(--accent-glow)]'
             }`}
           >
             {!activeConnectedId ? (

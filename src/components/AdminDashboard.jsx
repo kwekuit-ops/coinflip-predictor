@@ -3,10 +3,15 @@ import { motion } from 'framer-motion';
 import {
   X, Users, Zap, RefreshCw, Shield, ShieldOff,
   Edit3, Check, ChevronLeft, AlertCircle, Loader2,
-  Coins, CheckCircle2, Search, Link2
+  Coins, CheckCircle2, Search, Link2, LifeBuoy,
+  ShieldAlert, Eye, Power
 } from 'lucide-react';
 import { supabase } from '../config/supabase';
 import { emailToPhone } from '../utils/phone';
+import {
+  fetchAllSupportTickets,
+  resolveSupportTicket,
+} from '../utils/supportManager';
 
 // ── Stat Card ────────────────────────────────────────────────
 const StatCard = ({ icon: Icon, label, value, color = 'blue' }) => {
@@ -28,7 +33,13 @@ const StatCard = ({ icon: Icon, label, value, color = 'blue' }) => {
   );
 };
 
-const AdminDashboard = ({ onClose, currentUserId }) => {
+const AdminDashboard = ({
+  onClose,
+  currentUserId,
+  maintenanceConfig,
+  onSaveMaintenance,
+  onPreviewMaintenance,
+}) => {
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -37,15 +48,27 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
-  
-  // New state for transactions tab
-  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'transactions'
+
+  // Tabs: 'users' | 'transactions' | 'support' | 'system'
+  const [activeTab, setActiveTab] = useState('users');
   const [txFilter, setTxFilter] = useState('all'); // 'all' | 'approved' | 'pending' | 'failed'
   const [searchQuery, setSearchQuery] = useState('');
   const [transactions, setTransactions] = useState([]);
   const [processingTxId, setProcessingTxId] = useState(null);
 
+  // Support tickets state
+  const [tickets, setTickets] = useState([]);
+  const [resolvingTicketId, setResolvingTicketId] = useState(null);
+
+  // Maintenance settings form state
+  const [maintEnabled, setMaintEnabled] = useState(Boolean(maintenanceConfig?.enabled));
+  const [maintMessage, setMaintMessage] = useState(maintenanceConfig?.message || '');
+  const [maintEta, setMaintEta] = useState(maintenanceConfig?.estimatedTime || '');
+  const [savingMaint, setSavingMaint] = useState(false);
+  const [maintSavedNotice, setMaintSavedNotice] = useState('');
+
   const pendingCount = transactions.filter((t) => t.status === 'pending').length;
+  const openTicketsCount = tickets.filter((t) => t.status !== 'resolved').length;
 
   const fetchProfiles = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -85,24 +108,26 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
     }
   }, []);
 
-  // On mount: load profiles and transactions cleanly without synchronous setState in effect
+  // On mount: load profiles, transactions, and support tickets cleanly
   useEffect(() => {
     let cancelled = false;
 
     const initLoad = async () => {
       try {
-        const [{ data: profData, error: rpcErr }, { data: txData }] = await Promise.all([
+        const [{ data: profData, error: rpcErr }, { data: txData }, ticketList] = await Promise.all([
           supabase.rpc('get_all_profiles'),
           supabase
             .from('momo_transactions')
             .select('*')
             .order('created_at', { ascending: false })
             .limit(100),
+          fetchAllSupportTickets(supabase),
         ]);
         if (rpcErr) throw rpcErr;
         if (!cancelled) {
           setProfiles(profData || []);
           setTransactions(txData || []);
+          setTickets(ticketList || []);
         }
       } catch (err) {
         if (!cancelled) setError(err.message || 'Failed to load admin data.');
@@ -117,23 +142,82 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
     };
   }, []);
 
+  const fetchTickets = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const list = await fetchAllSupportTickets(supabase);
+      setTickets(list || []);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  const handleResolveTicket = async (ticketId) => {
+    setResolvingTicketId(ticketId);
+    try {
+      await resolveSupportTicket(supabase, ticketId);
+      setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status: 'resolved' } : t)));
+    } finally {
+      setResolvingTicketId(null);
+    }
+  };
+
+  const handleSaveMaintForm = async (e) => {
+    e?.preventDefault();
+    if (!onSaveMaintenance) return;
+    setSavingMaint(true);
+    setMaintSavedNotice('');
+    try {
+      await onSaveMaintenance({
+        enabled: maintEnabled,
+        message: maintMessage,
+        estimatedTime: maintEta,
+      });
+      setMaintSavedNotice(maintEnabled ? 'Maintenance Mode is ON' : 'Maintenance Mode is OFF (Site Live)');
+      setTimeout(() => setMaintSavedNotice(''), 3000);
+    } finally {
+      setSavingMaint(false);
+    }
+  };
+
+  const handleQuickToggleMaint = async () => {
+    if (!onSaveMaintenance) return;
+    const next = !maintEnabled;
+    setMaintEnabled(next);
+    setSavingMaint(true);
+    setMaintSavedNotice('');
+    try {
+      await onSaveMaintenance({
+        enabled: next,
+        message: maintMessage,
+        estimatedTime: maintEta,
+      });
+      setMaintSavedNotice(next ? 'Maintenance Mode activated' : 'Platform is live again');
+      setTimeout(() => setMaintSavedNotice(''), 3000);
+    } finally {
+      setSavingMaint(false);
+    }
+  };
+
   const handleSelectTab = (tab) => {
     setActiveTab(tab);
     if (tab === 'transactions') fetchTransactions(true);
+    if (tab === 'support') fetchTickets();
   };
 
   const handleRefresh = () => {
     if (activeTab === 'users') {
       fetchProfiles(true);
-      // Also silently refresh transactions for the badge
       supabase
         .from('momo_transactions')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(100)
         .then(({ data }) => setTransactions(data || []));
-    } else {
+    } else if (activeTab === 'transactions') {
       fetchTransactions(true);
+    } else if (activeTab === 'support') {
+      fetchTickets();
     }
   };
 
@@ -253,12 +337,12 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
       </div>
 
       {/* Tabs */}
-      <div className="shrink-0 px-4 pt-3 flex gap-2">
+      <div className="shrink-0 px-4 pt-3 grid grid-cols-4 gap-1.5">
         <button
           onClick={() => handleSelectTab('users')}
-          className={`flex-1 py-2 text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors ${
-            activeTab === 'users' 
-              ? 'bg-blue-500/20 text-blue-400 border-blue-500/30' 
+          className={`py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors ${
+            activeTab === 'users'
+              ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/35'
               : 'bg-white/5 text-zinc-500 border-transparent hover:text-zinc-300'
           }`}
         >
@@ -266,17 +350,45 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
         </button>
         <button
           onClick={() => handleSelectTab('transactions')}
-          className={`flex-1 py-2 text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors relative ${
-            activeTab === 'transactions' 
-              ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' 
+          className={`py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors relative ${
+            activeTab === 'transactions'
+              ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
               : 'bg-white/5 text-zinc-500 border-transparent hover:text-zinc-300'
           }`}
         >
-          Transactions
+          MoMo
           {pendingCount > 0 && (
-            <span className="inline-flex items-center justify-center ml-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black">
+            <span className="inline-flex items-center justify-center ml-1 min-w-[15px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black">
               {pendingCount}
             </span>
+          )}
+        </button>
+        <button
+          onClick={() => handleSelectTab('support')}
+          className={`py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors relative ${
+            activeTab === 'support'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+              : 'bg-white/5 text-zinc-500 border-transparent hover:text-zinc-300'
+          }`}
+        >
+          Support
+          {openTicketsCount > 0 && (
+            <span className="inline-flex items-center justify-center ml-1 min-w-[15px] h-4 px-1 rounded-full bg-yellow-500 text-black text-[9px] font-black">
+              {openTicketsCount}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => handleSelectTab('system')}
+          className={`py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors relative ${
+            activeTab === 'system'
+              ? 'bg-red-500/20 text-red-300 border-red-500/35'
+              : 'bg-white/5 text-zinc-500 border-transparent hover:text-zinc-300'
+          }`}
+        >
+          System
+          {maintEnabled && (
+            <span className="inline-block ml-1 w-2 h-2 rounded-full bg-red-400 animate-pulse" />
           )}
         </button>
       </div>
@@ -595,6 +707,170 @@ const AdminDashboard = ({ onClose, currentUserId }) => {
             </div>
           );
         })()}
+
+        {/* ── SUPPORT TICKETS TAB ── */}
+        {!loading && activeTab === 'support' && (
+          <div className="space-y-3">
+            {tickets.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 gap-2 text-zinc-600">
+                <LifeBuoy size={28} />
+                <p className="text-sm">No support tickets yet</p>
+              </div>
+            ) : (
+              tickets.map((t) => {
+                const isResolved = t.status === 'resolved';
+                return (
+                  <div
+                    key={t.id}
+                    className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                      isResolved
+                        ? 'bg-white/[0.02] border-white/8 opacity-75'
+                        : 'bg-yellow-500/5 border-yellow-500/25'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-xs font-bold text-yellow-400">{t.id}</span>
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-white/10 text-zinc-200 uppercase">
+                            {t.category || 'Support'}
+                          </span>
+                          <span
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded uppercase ${
+                              isResolved
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {isResolved ? 'Resolved' : 'Open'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-zinc-500 mt-1">
+                          From: {t.user_email || 'Guest'}
+                          {t.phone_number ? ` · Ref/Phone: ${t.phone_number}` : ''} · {formatDate(t.created_at)}
+                        </p>
+                      </div>
+                      {!isResolved && (
+                        <button
+                          type="button"
+                          onClick={() => handleResolveTicket(t.id)}
+                          disabled={resolvingTicketId === t.id}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold uppercase tracking-wider shrink-0 disabled:opacity-50"
+                        >
+                          {resolvingTicketId === t.id ? 'Saving…' : 'Mark Resolved'}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">{t.message}</p>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* ── SYSTEM / MAINTENANCE MODE TAB ── */}
+        {!loading && activeTab === 'system' && (
+          <div className="space-y-4">
+            <div
+              className={`rounded-2xl border p-4 space-y-4 ${
+                maintEnabled
+                  ? 'bg-red-500/8 border-red-500/30'
+                  : 'bg-emerald-500/5 border-emerald-500/20'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      maintEnabled
+                        ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                        : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                    }`}
+                  >
+                    <ShieldAlert size={20} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-sm font-bold text-white">
+                      Maintenance Mode
+                    </h3>
+                    <p className="text-[11px] text-zinc-400">
+                      {maintEnabled
+                        ? 'Platform is currently ON HOLD for non-admin users'
+                        : 'Platform is LIVE & accepting predictions and top-ups'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleQuickToggleMaint}
+                  disabled={savingMaint}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 border transition-all disabled:opacity-50 ${
+                    maintEnabled
+                      ? 'bg-emerald-500 text-black border-emerald-400'
+                      : 'bg-red-500 text-white border-red-400'
+                  }`}
+                >
+                  <Power size={13} />
+                  <span>{maintEnabled ? 'Turn OFF' : 'Turn ON'}</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveMaintForm} className="space-y-3 pt-2 border-t border-white/10">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                    Maintenance Notice Message
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={maintMessage}
+                    onChange={(e) => setMaintMessage(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-yellow-500/40 resize-none"
+                    placeholder="Explain why the platform is temporarily paused..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                    Estimated Completion Time
+                  </label>
+                  <input
+                    type="text"
+                    value={maintEta}
+                    onChange={(e) => setMaintEta(e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-yellow-500/40"
+                    placeholder="e.g. Within 30 – 45 Minutes"
+                  />
+                </div>
+
+                {maintSavedNotice && (
+                  <p className="text-xs font-semibold text-emerald-400">{maintSavedNotice}</p>
+                )}
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={savingMaint}
+                    className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black disabled:opacity-50"
+                  >
+                    {savingMaint ? 'Saving…' : 'Save Maintenance Settings'}
+                  </button>
+                  {onPreviewMaintenance && (
+                    <button
+                      type="button"
+                      onClick={onPreviewMaintenance}
+                      className="px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-zinc-300 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Eye size={13} />
+                      <span>Preview</span>
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     </motion.div>
   );

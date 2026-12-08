@@ -87,7 +87,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
   };
 
   const inputClass =
-    'w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-colors';
+    'w-full bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-yellow-500/50 focus:ring-1 focus:ring-yellow-500/20 transition-colors';
 
   return (
     <AnimatePresence>
@@ -110,7 +110,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
           >
             {/* Mobile handle */}
             <div className="sm:hidden w-10 h-1 bg-white/15 rounded-full mx-auto mt-3 mb-1 shrink-0" />
-            <div className="h-1 bg-gradient-to-r from-transparent via-blue-500/60 to-transparent shrink-0" />
+            <div className="h-1 bg-gradient-to-r from-transparent via-yellow-500/70 to-transparent shrink-0" />
 
             {/* Header */}
             <div className="shrink-0 px-5 pt-5 pb-4 border-b border-white/5 flex items-center justify-between">
@@ -141,7 +141,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
                   onClick={() => switchTab(t)}
                   className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
                     tab === t
-                      ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                      ? 'bg-yellow-500/15 text-yellow-300 border border-yellow-500/35'
                       : 'text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
@@ -242,7 +242,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[48px] flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 text-white text-sm font-bold border border-blue-400/30 shadow-[0_8px_24px_rgba(59,130,246,0.25)] disabled:opacity-60 disabled:cursor-not-allowed transition-all active:scale-[0.98]"
+                className="w-full min-h-[48px] flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-sm font-black border border-yellow-300/40 shadow-[0_8px_24px_rgba(234,179,8,0.28)] disabled:opacity-60 disabled:cursor-not-allowed transition-all active:scale-[0.98]"
               >
                 {loading ? (
                   <Loader2 size={16} className="animate-spin" />
