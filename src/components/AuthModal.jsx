@@ -4,8 +4,9 @@ import { X, Phone, Lock, Eye, EyeOff, Loader2, UserCheck, LogIn } from 'lucide-r
 import { supabase } from '../config/supabase';
 import { phoneToEmail } from '../utils/phone';
 
-// Basic phone validation — at least 7 digits
-const isValidPhone = (phone) => /^\+?[\d\s\-()]{7,15}$/.test(phone.trim());
+// Basic phone or email validation
+const isValidPhone = (value) => /^\+?[\d\s\-()]{7,15}$/.test(value.trim());
+const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
   const [tab, setTab] = useState('login');
@@ -36,10 +37,16 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
     setError('');
     setSuccessMsg('');
 
-    const trimmedPhone = phone.trim();
+    const trimmedIdentifier = phone.trim();
+    const isEmailInput = trimmedIdentifier.includes('@');
 
-    if (!isValidPhone(trimmedPhone)) {
-      setError('Enter a valid phone number (e.g. 0241234567 or +233241234567).');
+    if (isEmailInput) {
+      if (!isValidEmail(trimmedIdentifier)) {
+        setError('Enter a valid email address (e.g. you@example.com).');
+        return;
+      }
+    } else if (!isValidPhone(trimmedIdentifier)) {
+      setError('Enter a valid phone number (e.g. 0241234567) or email address.');
       return;
     }
     if (password.length < 6) {
@@ -51,7 +58,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
       return;
     }
 
-    const email = phoneToEmail(trimmedPhone);
+    const email = isEmailInput ? trimmedIdentifier.toLowerCase() : phoneToEmail(trimmedIdentifier);
     setLoading(true);
 
     try {
@@ -73,9 +80,9 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
       if (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('fetch')) {
         setError('Connection error — check your internet or try again in a moment.');
       } else if (msg.includes('invalid login') || msg.includes('invalid credentials')) {
-        setError('Incorrect phone number or password.');
+        setError('Incorrect phone/email or password.');
       } else if (msg.includes('already registered') || msg.includes('already exists')) {
-        setError('This phone number is already registered. Try signing in.');
+        setError('This account is already registered. Try signing in.');
       } else if (msg.includes('email not confirmed')) {
         setError('Account not yet active. Please contact support.');
       } else {
@@ -119,7 +126,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
                   {tab === 'login' ? 'Welcome back' : 'Create account'}
                 </h3>
                 <p className="text-[11px] text-zinc-500 mt-0.5">
-                  {tab === 'login' ? 'Sign in with your phone & password' : 'Register with your phone number'}
+                  {tab === 'login' ? 'Sign in with your phone or email' : 'Register with your phone number or email'}
                 </p>
               </div>
               <button
@@ -176,16 +183,15 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
                 )}
               </AnimatePresence>
 
-              {/* Phone number */}
+              {/* Phone number or email */}
               <div className="relative">
                 <Phone size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-600 pointer-events-none" />
                 <input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
+                  type="text"
+                  autoComplete="username"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="e.g. 0241234567 or +233241234567"
+                  placeholder="Phone (0241234567) or email"
                   className={`${inputClass} pl-9`}
                   required
                 />

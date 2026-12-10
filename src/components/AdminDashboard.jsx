@@ -60,12 +60,23 @@ const AdminDashboard = ({
   const [tickets, setTickets] = useState([]);
   const [resolvingTicketId, setResolvingTicketId] = useState(null);
 
-  // Maintenance settings form state
+  // Maintenance settings form state (synced automatically with incoming maintenanceConfig updates)
+  const [prevMaintKey, setPrevMaintKey] = useState(
+    () => `${maintenanceConfig?.enabled}|${maintenanceConfig?.updatedAt || ''}`
+  );
   const [maintEnabled, setMaintEnabled] = useState(Boolean(maintenanceConfig?.enabled));
   const [maintMessage, setMaintMessage] = useState(maintenanceConfig?.message || '');
   const [maintEta, setMaintEta] = useState(maintenanceConfig?.estimatedTime || '');
   const [savingMaint, setSavingMaint] = useState(false);
   const [maintSavedNotice, setMaintSavedNotice] = useState('');
+
+  const currentMaintKey = `${maintenanceConfig?.enabled}|${maintenanceConfig?.updatedAt || ''}`;
+  if (maintenanceConfig && currentMaintKey !== prevMaintKey) {
+    setPrevMaintKey(currentMaintKey);
+    setMaintEnabled(Boolean(maintenanceConfig.enabled));
+    setMaintMessage(maintenanceConfig.message || '');
+    setMaintEta(maintenanceConfig.estimatedTime || '');
+  }
 
   const pendingCount = transactions.filter((t) => t.status === 'pending').length;
   const openTicketsCount = tickets.filter((t) => t.status !== 'resolved').length;
@@ -168,13 +179,20 @@ const AdminDashboard = ({
     setSavingMaint(true);
     setMaintSavedNotice('');
     try {
-      await onSaveMaintenance({
+      const res = await onSaveMaintenance({
         enabled: maintEnabled,
         message: maintMessage,
         estimatedTime: maintEta,
       });
-      setMaintSavedNotice(maintEnabled ? 'Maintenance Mode is ON' : 'Maintenance Mode is OFF (Site Live)');
-      setTimeout(() => setMaintSavedNotice(''), 3000);
+      const baseMsg = maintEnabled
+        ? 'Maintenance Mode is ON'
+        : 'Maintenance Mode is OFF (Site Live)';
+      setMaintSavedNotice(
+        res && res.syncedToCloud === false
+          ? `${baseMsg} (local only — run SUPABASE_HUB_SETUP.sql for global sync)`
+          : baseMsg
+      );
+      setTimeout(() => setMaintSavedNotice(''), 4500);
     } finally {
       setSavingMaint(false);
     }
@@ -187,13 +205,18 @@ const AdminDashboard = ({
     setSavingMaint(true);
     setMaintSavedNotice('');
     try {
-      await onSaveMaintenance({
+      const res = await onSaveMaintenance({
         enabled: next,
         message: maintMessage,
         estimatedTime: maintEta,
       });
-      setMaintSavedNotice(next ? 'Maintenance Mode activated' : 'Platform is live again');
-      setTimeout(() => setMaintSavedNotice(''), 3000);
+      const baseMsg = next ? 'Maintenance Mode activated' : 'Platform is live again';
+      setMaintSavedNotice(
+        res && res.syncedToCloud === false
+          ? `${baseMsg} (local only — run SUPABASE_HUB_SETUP.sql for global sync)`
+          : baseMsg
+      );
+      setTimeout(() => setMaintSavedNotice(''), 4500);
     } finally {
       setSavingMaint(false);
     }

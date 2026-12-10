@@ -1,11 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  ArrowLeft,
   Volume2,
   VolumeX,
   Plus,
-  ShieldCheck,
-  ShieldAlert,
-  Clock,
   User,
   CheckCircle2,
   AlertCircle,
@@ -18,10 +16,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
-import Coin from './components/Coin';
-import PredictorPanel from './components/PredictorPanel';
 import PredictorHub from './components/PredictorHub';
-import MinesPredictorView from './components/MinesPredictorView';
+import CoinFlipApp from './apps/coinflip/CoinFlipApp';
+import MinesApp from './apps/mines/MinesApp';
 import CheckoutModal from './components/CheckoutModal';
 import AuthModal from './components/AuthModal';
 import AdminDashboard from './components/AdminDashboard';
@@ -31,7 +28,6 @@ import PullToRefresh from './components/PullToRefresh';
 import MaintenanceScreen from './components/MaintenanceScreen';
 import HelpDeskBot from './components/HelpDeskBot';
 import { emailToPhone } from './utils/phone';
-import { playFlipSound, playWinSound, playLossSound } from './utils/sounds';
 import {
   getCachedMaintenanceConfig,
   fetchMaintenanceConfig,
@@ -39,13 +35,6 @@ import {
   MAINTENANCE_STORAGE_KEY,
 } from './utils/maintenanceManager';
 import { supabase, isSupabaseConfigured } from './config/supabase';
-
-const getInitialSignalTime = () => {
-  const now = new Date();
-  const randomMinutes = Math.floor(Math.random() * 4) + 2; // 2 to 5 minutes
-  now.setMinutes(now.getMinutes() + randomMinutes);
-  return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-};
 
 const getInitialView = () => {
   const hash = (window.location.hash || '').replace('#', '').toLowerCase();
@@ -105,8 +94,13 @@ const LoadingScreen = () => (
 const App = () => {
   const { toasts, addToast } = useToast();
 
-  // Active view: 'hub' | 'coinflip' | 'mines'
+  // Active view: 'hub' | 'coinflip' | 'mines' + previous-page stack
   const [activeView, setActiveView] = useState(getInitialView);
+  const [viewHistory, setViewHistory] = useState([]);
+  const activeViewRef = useRef(activeView);
+  useEffect(() => {
+    activeViewRef.current = activeView;
+  }, [activeView]);
   const pendingViewRef = useRef(null);
 
   // Auth & modal state
@@ -124,18 +118,16 @@ const App = () => {
   const [checkingMaintenance, setCheckingMaintenance] = useState(false);
   const [isPreviewingMaintenance, setIsPreviewingMaintenance] = useState(false);
 
-  // Connected per-platform accounts map (shared between CoinFlip & Mines)
+  // CoinFlip per-platform connected accounts (scoped to CoinFlip only; Mines uses independent Session Telemetry)
   const [connectedAccounts, setConnectedAccounts] = useState({});
 
-  // Shared token balance
+  // Shared token wallet balance
   const [credits, setCredits] = useState(0);
 
-  // CoinFlip state
-  const [history, setHistory] = useState([]);
-  const [isSpinning, setIsSpinning] = useState(false);
-  const [result, setResult] = useState('HEAD');
+  // Shared audio preference & per-app busy flags (for PullToRefresh guard)
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [signalTime, setSignalTime] = useState(getInitialSignalTime);
+  const [isCoinFlipBusy, setIsCoinFlipBusy] = useState(false);
+  const [isMinesBusy, setIsMinesBusy] = useState(false);
 
   // Refs to avoid stale closures
   const creditsRef = useRef(credits);
@@ -226,11 +218,12 @@ const App = () => {
           : 'Platform is now LIVE & operational',
         res.config.enabled ? 'info' : 'success'
       );
+      return res;
     },
     [addToast]
   );
 
-  // ── Sync credits & connected accounts from Supabase ───────────
+  // ── Sync shared credits & CoinFlip connected accounts from Supabase ──
   const syncCloudCredits = useCallback(
     async (u) => {
       if (!supabase) return;
@@ -312,10 +305,18 @@ const App = () => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       const u = session?.user ?? null;
       setUser(u);
-      if (u) syncCloudCredits(u);
-      else {
+      if (u) {
+        syncCloudCredits(u);
+      } else {
+        const requested = getInitialView();
         setAuthLoading(false);
-        setActiveView('hub');
+        if (requested !== 'hub') {
+          pendingViewRef.current = requested;
+          setActiveView('hub');
+          setShowAuth(true);
+        } else {
+          setActiveView('hub');
+        }
       }
     });
 
@@ -340,7 +341,10 @@ const App = () => {
   // ── Navigation handler (public Hub -> gated predictors) ───────
   const handleNavigate = useCallback(
     (viewId) => {
+      if (viewId === activeViewRef.current) return;
+
       if (viewId === 'hub') {
+        setViewHistory([]);
         setActiveView('hub');
         return;
       }
@@ -354,13 +358,28 @@ const App = () => {
         setShowAuth(true);
         return;
       }
+      setViewHistory((prev) => [...prev, activeViewRef.current]);
       setActiveView(viewId);
     },
     [addToast]
   );
 
-  // ── Save connected account for a platform (shared by both engines) ──
-  const handleConnectAccount = useCallback(
+  // ── Return to previous page (falls back to Hub) ───────────────
+  const handleGoBack = useCallback(() => {
+    setViewHistory((prev) => {
+      if (prev.length === 0) {
+        setActiveView('hub');
+        return [];
+      }
+      const nextHistory = [...prev];
+      const prevView = nextHistory.pop();
+      setActiveView(prevView || 'hub');
+      return nextHistory;
+    });
+  }, []);
+
+  // ── Save CoinFlip connected account for a platform ────────────
+  const handleConnectCoinFlipAccount = useCallback(
     async (platform, accountId) => {
       if (!userRef.current) return false;
 
@@ -391,24 +410,11 @@ const App = () => {
         return updated;
       });
 
-      addToast(`${platform} linked for both CoinFlip & Mines! (#${accountId})`, 'success', 4000);
+      addToast(`${platform} account linked successfully! (#${accountId})`, 'success', 4000);
       return true;
     },
     [addToast]
   );
-
-  // ── Sound helper ──────────────────────────────────────────────
-  const soundEnabledRef = useRef(soundEnabled);
-  useEffect(() => {
-    soundEnabledRef.current = soundEnabled;
-  }, [soundEnabled]);
-
-  const playSoundEffect = useCallback((type) => {
-    if (!soundEnabledRef.current) return;
-    if (type === 'flip') playFlipSound();
-    if (type === 'win') playWinSound();
-    if (type === 'loss') playLossSound();
-  }, []);
 
   // ── Moolre payment confirmed ──────────────────────────────────
   const handlePaymentSuccess = useCallback(
@@ -423,30 +429,72 @@ const App = () => {
         particleCount: 80,
         spread: 65,
         origin: { y: 0.55 },
-        colors: ['#facc15', '#34d399', '#f59e0b'],
+        colors: ['#facc15', '#34d399', '#60a5fa'],
       });
-      addToast(`⚡ Payment confirmed! +${addedTokens} tokens added to your shared wallet.`, 'success', 5500);
+      addToast(
+        `⚡ Payment confirmed! +${addedTokens} tokens added to your shared wallet.`,
+        'success',
+        5500
+      );
     },
     [addToast, syncCloudCredits]
   );
 
-  // ── Atomic server-side credit deduction (1 token for CoinFlip, 1..7 for Mines) ──
+  // ── Shared Wallet Layer: Atomic server-side credit deduction ──
+  // Uses single-call atomic `consume_credits(p_amount)` RPC when provisioned,
+  // with safe fallback to legacy 1-token `consume_credit()` RPC.
   const handleConsumeCredits = useCallback(
     async (count = 1) => {
-      const needed = Math.max(1, Number(count) || 1);
+      const needed = Math.max(1, Math.floor(Number(count) || 1));
       if (creditsRef.current < needed) return false;
       if (!supabase || !userRef.current) return false;
+
+      // 1. Primary path: atomic multi-credit RPC (1 round-trip, zero partial-deduction risk)
+      const { data: atomicData, error: atomicErr } = await supabase.rpc('consume_credits', {
+        p_amount: needed,
+      });
+
+      if (!atomicErr) {
+        if (!atomicData?.ok) {
+          if (typeof atomicData?.credits === 'number') setCredits(atomicData.credits);
+          addToast('Not enough tokens available. Top up to continue.', 'error');
+          return false;
+        }
+        setCredits(atomicData.credits);
+        return true;
+      }
+
+      // Check if RPC is simply not provisioned yet vs genuine runtime error
+      const isMissingRpc =
+        atomicErr.code === '42883' ||
+        atomicErr.code === 'PGRST202' ||
+        /consume_credits/i.test(atomicErr.message || '');
+
+      if (!isMissingRpc) {
+        console.error('Failed to consume credits:', atomicErr.message);
+        addToast('Could not verify token balance. Please try again.', 'error');
+        return false;
+      }
+
+      // 2. Legacy fallback: single-credit `consume_credit` RPC
+      if (needed > 1) {
+        console.warn(
+          '[FlipCord Wallet] `consume_credits(p_amount)` RPC not found. Run SUPABASE_HUB_SETUP.sql for atomic multi-token deduction.'
+        );
+      }
 
       let latestCredits = creditsRef.current;
       for (let i = 0; i < needed; i++) {
         const { data, error } = await supabase.rpc('consume_credit');
         if (error) {
           console.error('Failed to consume credit:', error.message);
+          syncCloudCredits(userRef.current);
           addToast('Could not verify token balance. Please try again.', 'error');
           return false;
         }
         if (!data?.ok) {
           if (typeof data?.credits === 'number') setCredits(data.credits);
+          else syncCloudCredits(userRef.current);
           addToast('Not enough tokens available. Top up to continue.', 'error');
           return false;
         }
@@ -455,35 +503,7 @@ const App = () => {
       setCredits(latestCredits);
       return true;
     },
-    [addToast]
-  );
-
-  const handleStartPredict = useCallback(() => handleConsumeCredits(1), [handleConsumeCredits]);
-
-  const handlePredictionTrigger = useCallback(
-    (predictedSide) => {
-      if (isSpinning) return;
-      setIsSpinning(true);
-      playSoundEffect('flip');
-
-      setTimeout(() => {
-        setResult(predictedSide);
-        setIsSpinning(false);
-        setHistory((prev) => [predictedSide, ...prev].slice(0, 10));
-        playSoundEffect('win');
-        confetti({
-          particleCount: 60,
-          spread: 50,
-          origin: { y: 0.5 },
-          colors: ['#facc15', '#f59e0b'],
-        });
-        const nextTime = new Date();
-        const randomMinutes = Math.floor(Math.random() * 4) + 2;
-        nextTime.setMinutes(nextTime.getMinutes() + randomMinutes);
-        setSignalTime(nextTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      }, 3000);
-    },
-    [isSpinning, playSoundEffect]
+    [addToast, syncCloudCredits]
   );
 
   // ── Pull-to-refresh handler ───────────────────────────────────
@@ -513,6 +533,7 @@ const App = () => {
     setCredits(0);
     setShowAdmin(false);
     setShowProfile(false);
+    setViewHistory([]);
     setActiveView('hub');
     addToast('Signed out successfully.', 'info');
   };
@@ -570,7 +591,7 @@ const App = () => {
         </div>
       )}
 
-      {/* Unified Top Header */}
+      {/* Unified Top Header (Dashboard Navigation & Shared Wallet) */}
       <header className="shrink-0 z-50 border-b border-white/8 bg-black/40 backdrop-blur-md safe-top">
         <div className="w-full max-w-2xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
           {/* Brand -> Hub */}
@@ -648,7 +669,9 @@ const App = () => {
                   onClick={() => setSoundEnabled((s) => !s)}
                   className={`touch-target w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl border flex items-center justify-center transition-colors ${
                     soundEnabled
-                      ? 'bg-yellow-500/15 border-yellow-500/30 text-yellow-400'
+                      ? activeView === 'coinflip'
+                        ? 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+                        : 'bg-yellow-500/15 border-yellow-500/30 text-yellow-400'
                       : 'bg-white/5 border-white/8 text-zinc-500'
                   }`}
                   aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
@@ -724,13 +747,56 @@ const App = () => {
         </div>
       </header>
 
+      {/* Contextual Back Bar (shown whenever a predictor tab is open) */}
+      {activeView !== 'hub' && user && (() => {
+        const previousView = viewHistory.length > 0 ? viewHistory[viewHistory.length - 1] : 'hub';
+        const previousLabel =
+          previousView === 'coinflip'
+            ? 'CoinFlip'
+            : previousView === 'mines'
+            ? 'Mines'
+            : 'Hub';
+
+        return (
+          <div className="shrink-0 z-40 border-b border-white/6 bg-black/45 backdrop-blur-md">
+            <div
+              className={`w-full ${
+                activeView === 'mines' ? 'max-w-4xl' : 'max-w-md'
+              } mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2`}
+            >
+              <button
+                type="button"
+                id="back-to-prev-btn"
+                onClick={handleGoBack}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-[0.97] border border-white/10 text-xs font-bold text-zinc-200 hover:text-white transition-all cursor-pointer"
+                aria-label={`Back to ${previousLabel}`}
+              >
+                <ArrowLeft size={14} className="text-blue-400" />
+                <span>Back to {previousLabel}</span>
+              </button>
+              <span className="text-[11px] font-semibold text-zinc-400">
+                {activeView === 'coinflip' ? 'CoinFlip Predictor' : 'Mines Predictor'}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Main Scrollable Area with Pull-to-Refresh */}
       <PullToRefresh
         onRefresh={handlePullRefresh}
-        disabled={!user || showCheckout || showAdmin || showProfile || showDisclaimer || isSpinning}
+        disabled={
+          !user ||
+          showCheckout ||
+          showAdmin ||
+          showProfile ||
+          showDisclaimer ||
+          isCoinFlipBusy ||
+          isMinesBusy
+        }
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain no-scrollbar"
       >
-        {/* ── VIEW 1: PUBLIC PREDICTOR HUB ── */}
+        {/* ── VIEW 1: PUBLIC PREDICTOR HUB (Two Selectable Tiles) ── */}
         {activeView === 'hub' && (
           <PredictorHub
             user={user}
@@ -742,82 +808,36 @@ const App = () => {
           />
         )}
 
-        {/* ── VIEW 2: COINFLIP PREDICTOR ── */}
-        {activeView === 'coinflip' && user && (
+        {/* ── INDEPENDENT APPLICATION MODULES (Kept mounted while signed in so tab switching never loses state or active predictions) ── */}
+        {user && (
           <>
-            <section className="relative grid-bg flex items-center justify-center px-3 py-2 sm:py-6 min-h-[26dvh] sm:min-h-[30dvh] max-h-[36dvh] sm:max-h-none">
-              <div
-                className="absolute top-0 inset-x-0 h-16 sm:h-24 bg-gradient-to-b from-[#08080a] to-transparent pointer-events-none z-10"
-                aria-hidden
+            <div className={activeView === 'coinflip' ? 'block' : 'hidden'}>
+              <CoinFlipApp
+                user={user}
+                credits={credits}
+                onConsumeCredits={handleConsumeCredits}
+                connectedAccounts={connectedAccounts}
+                onConnectAccount={handleConnectCoinFlipAccount}
+                soundEnabled={soundEnabled}
+                isActive={activeView === 'coinflip'}
+                onBusyChange={setIsCoinFlipBusy}
+                onOpenDisclaimer={() => setShowDisclaimer(true)}
               />
-              <Coin result={result} isSpinning={isSpinning} />
-              <div
-                className="absolute bottom-0 inset-x-0 h-20 sm:h-32 bg-gradient-to-t from-[#08080a] via-[#08080a]/90 to-transparent pointer-events-none z-10"
-                aria-hidden
+            </div>
+
+            <div className={activeView === 'mines' ? 'block' : 'hidden'}>
+              <MinesApp
+                user={user}
+                isAdmin={isAdmin}
+                credits={credits}
+                onConsumeCredits={handleConsumeCredits}
+                onOpenTopUp={() => setShowCheckout(true)}
+                onOpenDisclaimer={() => setShowDisclaimer(true)}
+                onBusyChange={setIsMinesBusy}
+                addToast={addToast}
               />
-            </section>
-
-            <section className="px-3 sm:px-4 pb-16 safe-bottom">
-              <div className="w-full max-w-md mx-auto space-y-2.5 sm:space-y-3">
-                <PredictorPanel
-                  history={history}
-                  credits={credits}
-                  onStartPredict={handleStartPredict}
-                  onPredict={handlePredictionTrigger}
-                  connectedAccounts={connectedAccounts}
-                  onConnectAccount={handleConnectAccount}
-                />
-
-                <div className="glass-card rounded-xl px-3.5 py-3 sm:px-4 flex items-center gap-3">
-                  <div className="shrink-0 w-10 h-10 rounded-lg bg-yellow-500/15 border border-yellow-500/25 flex items-center justify-center">
-                    <Clock className="w-4 h-4 text-yellow-400" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] text-zinc-500 font-medium">Time to play</p>
-                    <p className="text-sm font-bold text-white">{signalTime}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-emerald-500/5 border-emerald-500/15 text-emerald-500 text-[10px] font-medium justify-between">
-                  <span className="truncate">☁️ Synced · {emailToPhone(user.email)}</span>
-                  {Object.keys(connectedAccounts || {}).length > 0 && (
-                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-yellow-500/15 text-yellow-300 border border-yellow-500/30 shrink-0">
-                      {Object.keys(connectedAccounts).length} Platform
-                      {Object.keys(connectedAccounts).length > 1 ? 's' : ''} Linked
-                    </span>
-                  )}
-                </div>
-
-                <div className="pt-1 pb-2 flex flex-col items-center gap-1.5 text-[10px] text-zinc-500">
-                  <div className="flex items-center justify-center gap-1.5 font-medium">
-                    <ShieldCheck size={12} className="text-zinc-500 shrink-0" />
-                    <span>For entertainment &amp; simulation purposes only</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowDisclaimer(true)}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-400 hover:text-amber-400 underline underline-offset-2 transition-colors"
-                  >
-                    <ShieldAlert size={11} className="text-amber-500/90" />
-                    <span>Read Full Legal &amp; Risk Disclaimer (18+)</span>
-                  </button>
-                </div>
-              </div>
-            </section>
+            </div>
           </>
-        )}
-
-        {/* ── VIEW 3: MINES PREDICTOR ── */}
-        {activeView === 'mines' && user && (
-          <MinesPredictorView
-            credits={credits}
-            onConsumeCredits={handleConsumeCredits}
-            onOpenTopUp={() => setShowCheckout(true)}
-            connectedAccounts={connectedAccounts}
-            onConnectAccount={handleConnectAccount}
-            soundEnabled={soundEnabled}
-            addToast={addToast}
-          />
         )}
       </PullToRefresh>
 

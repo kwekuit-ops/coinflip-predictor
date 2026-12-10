@@ -252,7 +252,7 @@ export default function HelpDeskBot({
       addBotMessage(
         'Your **FlipCord** account gives you access to both predictors using one shared token balance:\n\n' +
           '• **CoinFlip Predictor:** Link your 1win, SportyBet, or Betwinner ID once, then tap Predict for a HEAD/TAIL signal (**1 token per round**).\n' +
-          '• **Mines Predictor:** Choose your Mines count (1–10) and how many safe stars to reveal (1–7 stars, **1 token per star**), then tap Predict Matrix.\n\n' +
+          '• **Mines Predictor:** Connect your session (1Win, Sportybet, Betwinner, Betway, or Bet9ja), pick Traps (1, 3, 5, or 7), choose 1–7 safe boxes (**1 token per box**), and tap PREDICT.\n\n' +
           `Your current shared balance is **${credits} tokens**.`,
         {
           cta: [
