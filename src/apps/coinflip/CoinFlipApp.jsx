@@ -117,6 +117,9 @@ export default function CoinFlipApp({
           <PredictorPanel
             history={history}
             credits={credits}
+            isSpinning={isSpinning}
+            soundEnabled={soundEnabled}
+            isActive={isActive}
             onStartPredict={handleStartPredict}
             onPredict={handlePredictionTrigger}
             connectedAccounts={connectedAccounts}

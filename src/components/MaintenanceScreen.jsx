@@ -5,6 +5,7 @@ export default function MaintenanceScreen({
   onRefresh,
   isRefreshing,
   onOpenAdminSignIn,
+  onSignOut,
   isPreview = false,
   onExitPreview,
 }) {
@@ -81,6 +82,16 @@ export default function MaintenanceScreen({
                   className="w-full py-2 text-xs font-semibold text-zinc-500 hover:text-yellow-400 transition-colors"
                 >
                   Admin Sign In
+                </button>
+              )}
+
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="w-full py-2 text-xs font-semibold text-zinc-500 hover:text-red-400 transition-colors"
+                >
+                  Sign Out / Switch Account
                 </button>
               )}
             </>

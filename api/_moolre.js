@@ -10,7 +10,7 @@ export const CREDIT_PACKAGES = {
 
 export const VALID_CHANNELS = ['MTN', 'TELECEL', 'AT'];
 
-function cleanEnv(val, fallback = '') {
+export function cleanEnv(val, fallback = '') {
   return String(val ?? fallback).trim().replace(/^(['"])(.*)\1$/, '$2').trim();
 }
 

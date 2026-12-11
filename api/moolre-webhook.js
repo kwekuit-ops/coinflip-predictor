@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getSupabaseAdmin } from './_moolre.js';
+import { cleanEnv, getSupabaseAdmin } from './_moolre.js';
 
 export const config = {
   api: {
@@ -61,7 +61,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, message: 'Invalid JSON' });
     }
 
-    const walletSecret = (process.env.MOOLRE_WALLET_SECRET || '').trim();
+    const walletSecret = cleanEnv(process.env.MOOLRE_WALLET_SECRET);
     if (!walletSecret) {
       console.error('MOOLRE_WALLET_SECRET is not configured — rejecting webhook (fail-closed)');
       return res.status(500).json({ ok: false, message: 'Webhook verification not configured' });

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   X, Users, Zap, RefreshCw, Shield, ShieldOff,
@@ -36,6 +36,7 @@ const StatCard = ({ icon: Icon, label, value, color = 'blue' }) => {
 const AdminDashboard = ({
   onClose,
   currentUserId,
+  onSelfCreditsChange,
   maintenanceConfig,
   onSaveMaintenance,
   onPreviewMaintenance,
@@ -69,6 +70,19 @@ const AdminDashboard = ({
   const [maintEta, setMaintEta] = useState(maintenanceConfig?.estimatedTime || '');
   const [savingMaint, setSavingMaint] = useState(false);
   const [maintSavedNotice, setMaintSavedNotice] = useState('');
+  const noticeTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const showMaintNotice = (msg) => {
+    setMaintSavedNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setMaintSavedNotice(''), 4500);
+  };
 
   const currentMaintKey = `${maintenanceConfig?.enabled}|${maintenanceConfig?.updatedAt || ''}`;
   if (maintenanceConfig && currentMaintKey !== prevMaintKey) {
@@ -187,12 +201,11 @@ const AdminDashboard = ({
       const baseMsg = maintEnabled
         ? 'Maintenance Mode is ON'
         : 'Maintenance Mode is OFF (Site Live)';
-      setMaintSavedNotice(
+      showMaintNotice(
         res && res.syncedToCloud === false
           ? `${baseMsg} (local only — run SUPABASE_HUB_SETUP.sql for global sync)`
           : baseMsg
       );
-      setTimeout(() => setMaintSavedNotice(''), 4500);
     } finally {
       setSavingMaint(false);
     }
@@ -211,12 +224,11 @@ const AdminDashboard = ({
         estimatedTime: maintEta,
       });
       const baseMsg = next ? 'Maintenance Mode activated' : 'Platform is live again';
-      setMaintSavedNotice(
+      showMaintNotice(
         res && res.syncedToCloud === false
           ? `${baseMsg} (local only — run SUPABASE_HUB_SETUP.sql for global sync)`
           : baseMsg
       );
-      setTimeout(() => setMaintSavedNotice(''), 4500);
     } finally {
       setSavingMaint(false);
     }
@@ -259,9 +271,12 @@ const AdminDashboard = ({
       setProfiles((prev) =>
         prev.map((p) => (p.id === profileId ? { ...p, credits: parsed } : p))
       );
+      if (profileId === currentUserId) {
+        onSelfCreditsChange?.(parsed);
+      }
       setEditingId(null);
     } catch (err) {
-      alert('Failed to update credits: ' + err.message);
+      setError('Failed to update credits: ' + err.message);
     } finally {
       setSaving(false);
     }
@@ -278,7 +293,7 @@ const AdminDashboard = ({
         prev.map((p) => (p.id === profileId ? { ...p, is_admin: !p.is_admin } : p))
       );
     } catch (err) {
-      alert('Failed to toggle admin: ' + err.message);
+      setError('Failed to toggle admin: ' + err.message);
     } finally {
       setTogglingId(null);
     }
@@ -286,16 +301,23 @@ const AdminDashboard = ({
 
   const handleTransactionAction = async (txId, action) => {
     setProcessingTxId(txId);
+    setError('');
     try {
       if (action === 'approve') {
         const { error: rpcErr } = await supabase.rpc('admin_approve_momo', { target_tx_id: txId });
         if (rpcErr) throw rpcErr;
       } else {
-        const { error: updateErr } = await supabase
+        const { data: updatedRows, error: updateErr } = await supabase
           .from('momo_transactions')
-          .update({ status: 'rejected' })
-          .eq('id', txId);
+          .update({ status: 'rejected', updated_at: new Date().toISOString() })
+          .eq('id', txId)
+          .eq('status', 'pending')
+          .select('id');
         if (updateErr) throw updateErr;
+        if (!updatedRows || updatedRows.length === 0) {
+          fetchTransactions(true);
+          throw new Error('Transaction is no longer pending (it may have already been paid).');
+        }
       }
       
       // Update status locally
@@ -308,7 +330,7 @@ const AdminDashboard = ({
       if (action === 'approve') fetchProfiles(true);
       
     } catch (err) {
-      alert(`Failed to ${action} transaction: ${err.message}`);
+      setError(`Failed to ${action} transaction: ${err.message}`);
     } finally {
       setProcessingTxId(null);
     }

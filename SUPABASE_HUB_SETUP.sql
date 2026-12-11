@@ -129,7 +129,8 @@ ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Anyone can submit support tickets" ON public.support_tickets;
 CREATE POLICY "Anyone can submit support tickets"
   ON public.support_tickets FOR INSERT
-  WITH CHECK (true);
+  TO anon, authenticated
+  WITH CHECK (char_length(trim(message)) > 0);
 
 DROP POLICY IF EXISTS "Admins can view and update support tickets" ON public.support_tickets;
 CREATE POLICY "Admins can view and update support tickets"

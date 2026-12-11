@@ -8,6 +8,9 @@ const platforms = ['1win.com', 'SportyBet', 'Betwinner'];
 const PredictorPanel = ({
   history,
   credits,
+  isSpinning = false,
+  soundEnabled = true,
+  isActive = true,
   onStartPredict,
   onPredict,
   connectedAccounts = {},
@@ -24,10 +27,22 @@ const PredictorPanel = ({
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState('');
   const predictTimerRef = useRef(null);
+  const predictingLockRef = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
+  const isActiveRef = useRef(isActive);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
 
   useEffect(() => {
     return () => {
       if (predictTimerRef.current) clearInterval(predictTimerRef.current);
+      predictingLockRef.current = false;
     };
   }, []);
 
@@ -66,15 +81,28 @@ const PredictorPanel = ({
       return;
     }
 
-    if (isPredicting || credits < 1) return;
+    if (predictingLockRef.current || isPredicting || isSpinning || credits < 1) return;
 
-    if (onStartPredict) {
-      const success = await onStartPredict();
-      if (!success) return;
-    }
-
+    predictingLockRef.current = true;
     setIsPredicting(true);
     setPrediction(null);
+    setStatus('Authorizing');
+
+    if (onStartPredict) {
+      let success;
+      try {
+        success = await onStartPredict();
+      } catch {
+        success = false;
+      }
+      if (!success) {
+        predictingLockRef.current = false;
+        setIsPredicting(false);
+        setStatus('Idle');
+        return;
+      }
+    }
+
     setStatus('Analyzing');
 
     const statuses = ['Analyzing', 'Scanning', 'Syncing', 'Locked'];
@@ -83,7 +111,9 @@ const PredictorPanel = ({
     predictTimerRef.current = setInterval(() => {
       if (i < statuses.length) {
         setStatus(statuses[i]);
-        playScanSound();
+        if (soundEnabledRef.current && isActiveRef.current) {
+          playScanSound();
+        }
         i++;
       } else {
         clearInterval(predictTimerRef.current);
@@ -101,6 +131,7 @@ const PredictorPanel = ({
         setConfidence(conf);
         setStatus('Ready');
         setIsPredicting(false);
+        predictingLockRef.current = false;
 
         onPredict?.(pred);
       }
@@ -159,10 +190,10 @@ const PredictorPanel = ({
                   setConnectError('');
                   setAccountIdInput('');
                 }}
-                disabled={isPredicting}
+                disabled={isPredicting || isSpinning}
                 className={`flex-1 relative z-10 text-[10px] sm:text-[11px] font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
                   platform === p ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
-                } ${isPredicting ? 'cursor-not-allowed opacity-50' : ''}`}
+                } ${isPredicting || isSpinning ? 'cursor-not-allowed opacity-50' : ''}`}
               >
                 {platform === p && (
                   <motion.div
@@ -342,7 +373,7 @@ const PredictorPanel = ({
 
       {/* Prediction Trigger Button */}
       <div>
-        {!isPredicting ? (
+        {!isPredicting && !isSpinning ? (
           <button
             type="button"
             disabled={!activeConnectedId || credits < 1}

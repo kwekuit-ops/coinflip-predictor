@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import {
   ArrowLeft,
   Volume2,
@@ -21,13 +21,14 @@ import CoinFlipApp from './apps/coinflip/CoinFlipApp';
 import MinesApp from './apps/mines/MinesApp';
 import CheckoutModal from './components/CheckoutModal';
 import AuthModal from './components/AuthModal';
-import AdminDashboard from './components/AdminDashboard';
 import UserProfileModal from './components/UserProfileModal';
 import DisclaimerModal from './components/DisclaimerModal';
 import PullToRefresh from './components/PullToRefresh';
 import MaintenanceScreen from './components/MaintenanceScreen';
 import HelpDeskBot from './components/HelpDeskBot';
 import { emailToPhone } from './utils/phone';
+
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 import {
   getCachedMaintenanceConfig,
   fetchMaintenanceConfig,
@@ -46,10 +47,24 @@ const getInitialView = () => {
 let toastId = 0;
 const useToast = () => {
   const [toasts, setToasts] = useState([]);
+  const timersRef = useRef([]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers.length = 0;
+    };
+  }, []);
+
   const addToast = useCallback((message, type = 'info', duration = 3500) => {
     const id = ++toastId;
     setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), duration);
+    const timer = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== timer);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, duration);
+    timersRef.current.push(timer);
   }, []);
   return { toasts, addToast };
 };
@@ -138,6 +153,11 @@ const App = () => {
   useEffect(() => {
     userRef.current = user;
   }, [user]);
+  const connectedAccountsRef = useRef(connectedAccounts);
+  useEffect(() => {
+    connectedAccountsRef.current = connectedAccounts;
+  }, [connectedAccounts]);
+  const syncInFlightRef = useRef(null);
 
   // ── Sync URL hash with activeView ─────────────────────────────
   useEffect(() => {
@@ -226,74 +246,82 @@ const App = () => {
   // ── Sync shared credits & CoinFlip connected accounts from Supabase ──
   const syncCloudCredits = useCallback(
     async (u) => {
-      if (!supabase) return;
+      if (!supabase || !u) return;
+      if (syncInFlightRef.current === u.id) return;
+      syncInFlightRef.current = u.id;
 
-      let localAccs = {};
       try {
-        const stored = localStorage.getItem(`predictor_accounts_${u.id}`);
-        if (stored) {
-          localAccs = JSON.parse(stored);
-        } else {
-          const oldSingle = localStorage.getItem(`predictor_account_${u.id}`);
-          if (oldSingle) {
-            const parsed = JSON.parse(oldSingle);
-            if (parsed.platform && parsed.accountId) {
-              localAccs = { [parsed.platform]: parsed.accountId };
+        let localAccs = {};
+        try {
+          const stored = localStorage.getItem(`predictor_accounts_${u.id}`);
+          if (stored) {
+            localAccs = JSON.parse(stored);
+          } else {
+            const oldSingle = localStorage.getItem(`predictor_account_${u.id}`);
+            if (oldSingle) {
+              const parsed = JSON.parse(oldSingle);
+              if (parsed.platform && parsed.accountId) {
+                localAccs = { [parsed.platform]: parsed.accountId };
+              }
             }
           }
+        } catch (e) {
+          console.error('Local accounts parse error:', e);
         }
-      } catch (e) {
-        console.error('Local accounts parse error:', e);
-      }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('credits, is_admin, email')
-        .eq('id', u.id)
-        .single();
-
-      if (error && error.code === 'PGRST116') {
-        const { data: inserted } = await supabase
+        const { data, error } = await supabase
           .from('profiles')
-          .insert({ id: u.id, credits: 0, email: u.email })
-          .select('credits, is_admin')
+          .select('credits, is_admin, email')
+          .eq('id', u.id)
           .single();
-        if (inserted) {
-          setCredits(inserted.credits);
-          setIsAdmin(inserted.is_admin || false);
-        }
-        setConnectedAccounts(localAccs);
-      } else if (data) {
-        setCredits(data.credits);
-        setIsAdmin(data.is_admin || false);
 
-        try {
-          const { data: accData, error: accErr } = await supabase
+        if (error && error.code === 'PGRST116') {
+          const { data: inserted } = await supabase
             .from('profiles')
-            .select('connected_accounts, connected_platform, connected_account_id')
-            .eq('id', u.id)
+            .insert({ id: u.id, credits: 0, email: u.email })
+            .select('credits, is_admin')
             .single();
+          if (inserted) {
+            setCredits(inserted.credits);
+            setIsAdmin(inserted.is_admin || false);
+          }
+          setConnectedAccounts(localAccs);
+        } else if (data) {
+          setCredits(data.credits);
+          setIsAdmin(data.is_admin || false);
 
-          if (!accErr && accData) {
-            let merged = { ...localAccs };
-            if (accData.connected_accounts && typeof accData.connected_accounts === 'object') {
-              merged = { ...merged, ...accData.connected_accounts };
-            } else if (accData.connected_platform && accData.connected_account_id) {
-              merged[accData.connected_platform] = accData.connected_account_id;
+          try {
+            const { data: accData, error: accErr } = await supabase
+              .from('profiles')
+              .select('connected_accounts, connected_platform, connected_account_id')
+              .eq('id', u.id)
+              .single();
+
+            if (!accErr && accData) {
+              let merged = { ...localAccs };
+              if (accData.connected_accounts && typeof accData.connected_accounts === 'object') {
+                merged = { ...merged, ...accData.connected_accounts };
+              } else if (accData.connected_platform && accData.connected_account_id) {
+                merged[accData.connected_platform] = accData.connected_account_id;
+              }
+              setConnectedAccounts(merged);
+            } else {
+              setConnectedAccounts(localAccs);
             }
-            setConnectedAccounts(merged);
-          } else {
+          } catch {
             setConnectedAccounts(localAccs);
           }
-        } catch {
+        } else if (error) {
+          console.error('Fetch profile error:', error);
+          addToast(`Error loading profile: ${error.message}`, 'error', 6000);
           setConnectedAccounts(localAccs);
         }
-      } else if (error) {
-        console.error('Fetch profile error:', error);
-        addToast(`Error loading profile: ${error.message}`, 'error', 6000);
-        setConnectedAccounts(localAccs);
+        setAuthLoading(false);
+      } finally {
+        if (syncInFlightRef.current === u.id) {
+          syncInFlightRef.current = null;
+        }
       }
-      setAuthLoading(false);
     },
     [addToast]
   );
@@ -302,36 +330,34 @@ const App = () => {
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
       const u = session?.user ?? null;
       setUser(u);
       if (u) {
-        syncCloudCredits(u);
-      } else {
-        const requested = getInitialView();
-        setAuthLoading(false);
-        if (requested !== 'hub') {
-          pendingViewRef.current = requested;
-          setActiveView('hub');
-          setShowAuth(true);
+        if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+          syncCloudCredits(u);
         } else {
-          setActiveView('hub');
+          setAuthLoading(false);
         }
-      }
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      if (u) syncCloudCredits(u);
-      else {
+      } else {
         setCredits(0);
         setIsAdmin(false);
         setConnectedAccounts({});
-        setActiveView('hub');
         setAuthLoading(false);
+        if (event === 'INITIAL_SESSION') {
+          const requested = getInitialView();
+          if (requested !== 'hub') {
+            pendingViewRef.current = requested;
+            setActiveView('hub');
+            setShowAuth(true);
+          } else {
+            setActiveView('hub');
+          }
+        } else {
+          setActiveView('hub');
+        }
       }
     });
 
@@ -381,34 +407,33 @@ const App = () => {
   // ── Save CoinFlip connected account for a platform ────────────
   const handleConnectCoinFlipAccount = useCallback(
     async (platform, accountId) => {
-      if (!userRef.current) return false;
+      const currentUser = userRef.current;
+      if (!currentUser) return false;
 
-      setConnectedAccounts((prev) => {
-        const updated = { ...prev, [platform]: accountId };
+      const updated = { ...connectedAccountsRef.current, [platform]: accountId };
+      connectedAccountsRef.current = updated;
+      setConnectedAccounts(updated);
 
-        try {
-          localStorage.setItem(`predictor_accounts_${userRef.current.id}`, JSON.stringify(updated));
-        } catch (e) {
-          console.error('LocalStorage save error:', e);
+      try {
+        localStorage.setItem(`predictor_accounts_${currentUser.id}`, JSON.stringify(updated));
+      } catch (e) {
+        console.error('LocalStorage save error:', e);
+      }
+
+      if (supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({
+            connected_accounts: updated,
+            connected_platform: platform,
+            connected_account_id: accountId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', currentUser.id);
+        if (error) {
+          console.warn('Supabase update profile account error:', error.message);
         }
-
-        if (supabase) {
-          supabase
-            .from('profiles')
-            .update({
-              connected_accounts: updated,
-              connected_platform: platform,
-              connected_account_id: accountId,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', userRef.current.id)
-            .then(({ error }) => {
-              if (error) console.warn('Supabase update profile account error:', error.message);
-            });
-        }
-
-        return updated;
-      });
+      }
 
       addToast(`${platform} account linked successfully! (#${accountId})`, 'success', 4000);
       return true;
@@ -561,6 +586,7 @@ const App = () => {
           onRefresh={refreshMaintenance}
           isRefreshing={checkingMaintenance}
           onOpenAdminSignIn={!user ? () => setShowAuth(true) : undefined}
+          onSignOut={user && !isAdmin ? handleSignOut : undefined}
           isPreview={isAdmin && isPreviewingMaintenance}
           onExitPreview={() => setIsPreviewingMaintenance(false)}
         />
@@ -813,6 +839,7 @@ const App = () => {
           <>
             <div className={activeView === 'coinflip' ? 'block' : 'hidden'}>
               <CoinFlipApp
+                key={user.id}
                 user={user}
                 credits={credits}
                 onConsumeCredits={handleConsumeCredits}
@@ -827,6 +854,7 @@ const App = () => {
 
             <div className={activeView === 'mines' ? 'block' : 'hidden'}>
               <MinesApp
+                key={user.id}
                 user={user}
                 isAdmin={isAdmin}
                 credits={credits}
@@ -876,28 +904,32 @@ const App = () => {
 
       <AnimatePresence>
         {showAdmin && user && (
-          <AdminDashboard
-            onClose={() => setShowAdmin(false)}
-            currentUserId={user.id}
-            maintenanceConfig={maintenanceConfig}
-            onSaveMaintenance={handleSaveMaintenance}
-            onPreviewMaintenance={() => {
-              setShowAdmin(false);
-              setIsPreviewingMaintenance(true);
-            }}
-          />
-        )}
-        {user && (
-          <UserProfileModal
-            isOpen={showProfile}
-            onClose={() => setShowProfile(false)}
-            user={user}
-            credits={credits}
-            connectedAccounts={connectedAccounts}
-            onSignOut={handleSignOut}
-          />
+          <Suspense key="admin-dashboard" fallback={null}>
+            <AdminDashboard
+              onClose={() => setShowAdmin(false)}
+              currentUserId={user.id}
+              onSelfCreditsChange={(nextCredits) => setCredits(nextCredits)}
+              maintenanceConfig={maintenanceConfig}
+              onSaveMaintenance={handleSaveMaintenance}
+              onPreviewMaintenance={() => {
+                setShowAdmin(false);
+                setIsPreviewingMaintenance(true);
+              }}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
+
+      {user && (
+        <UserProfileModal
+          isOpen={showProfile}
+          onClose={() => setShowProfile(false)}
+          user={user}
+          credits={credits}
+          connectedAccounts={connectedAccounts}
+          onSignOut={handleSignOut}
+        />
+      )}
     </div>
   );
 };

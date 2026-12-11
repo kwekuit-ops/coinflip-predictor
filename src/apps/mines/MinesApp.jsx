@@ -47,24 +47,28 @@ export default function MinesApp({
   const [showConfirmBoxesModal, setShowConfirmBoxesModal] = useState(false);
   const [showZeroTokensModal, setShowZeroTokensModal] = useState(false);
 
-  // Independent Mines Gaming Session Telemetry state (scoped to original localStorage keys)
+  // Independent Mines Gaming Session Telemetry state (scoped per user account)
+  const storageSuffix = user?.id ? `_${user.id}` : '';
+  const gamingIdKey = `mines_gamingId${storageSuffix}`;
+  const platformKey = `mines_platform${storageSuffix}`;
+
   const [gamingId, setGamingId] = useState(() => {
     try {
-      return localStorage.getItem('gamingId') || '';
+      return localStorage.getItem(gamingIdKey) || '';
     } catch {
       return '';
     }
   });
   const [platform, setPlatform] = useState(() => {
     try {
-      return localStorage.getItem('platform') || '';
+      return localStorage.getItem(platformKey) || '';
     } catch {
       return '';
     }
   });
   const [isConnected, setIsConnected] = useState(() => {
     try {
-      return Boolean(localStorage.getItem('gamingId') && localStorage.getItem('platform'));
+      return Boolean(localStorage.getItem(gamingIdKey) && localStorage.getItem(platformKey));
     } catch {
       return false;
     }
@@ -74,6 +78,7 @@ export default function MinesApp({
   const [connectionProgress, setConnectionProgress] = useState(0);
 
   const timersRef = useRef([]);
+  const isSubmittingRef = useRef(false);
 
   const registerTimeout = useCallback((fn, delay) => {
     const id = setTimeout(() => {
@@ -88,6 +93,7 @@ export default function MinesApp({
     return () => {
       timersRef.current.forEach((id) => clearTimeout(id));
       timersRef.current = [];
+      isSubmittingRef.current = false;
     };
   }, []);
 
@@ -95,15 +101,15 @@ export default function MinesApp({
     onBusyChange?.(isSimulationRunning);
   }, [isSimulationRunning, onBusyChange]);
 
-  // Persist Mines session telemetry locally
+  // Persist Mines session telemetry locally (scoped per user)
   useEffect(() => {
     try {
-      localStorage.setItem('gamingId', gamingId);
-      localStorage.setItem('platform', platform);
+      localStorage.setItem(gamingIdKey, gamingId);
+      localStorage.setItem(platformKey, platform);
     } catch {
       // Ignore storage quota errors
     }
-  }, [gamingId, platform]);
+  }, [gamingIdKey, platformKey, gamingId, platform]);
 
   // Fetch historical `rounds` from Supabase for Bayesian frequency weighting
   useEffect(() => {
@@ -179,7 +185,7 @@ export default function MinesApp({
 
   // Step 1: Validate session and open original Select Boxes confirmation modal
   const predictNextRound = () => {
-    if (isSimulationRunning) return;
+    if (isSimulationRunning || isSubmittingRef.current) return;
     setPredictError('');
     const isSporty = platform === 'Sportybet';
     const idTypeName = isSporty ? 'Phone Number' : 'Game ID';
@@ -192,18 +198,24 @@ export default function MinesApp({
       addToast?.(`Please click CONNECT SESSION to pair your ${idTypeName} first`, 'error');
       return;
     }
+    if (!isAdmin && credits < 1) {
+      setShowZeroTokensModal(true);
+      return;
+    }
 
     setShowConfirmBoxesModal(true);
   };
 
   // Step 2: Execute decryption after user confirms box count
   const executeConfirmedPrediction = async () => {
+    if (isSimulationRunning || isSubmittingRef.current) return;
     if (!isAdmin && credits < boxesToUse) {
       setShowConfirmBoxesModal(false);
       setShowZeroTokensModal(true);
       return;
     }
 
+    isSubmittingRef.current = true;
     setShowConfirmBoxesModal(false);
     setIsSimulationRunning(true);
     setShowPrediction(false);
@@ -215,6 +227,7 @@ export default function MinesApp({
       if (credits >= boxesToUse) {
         const deducted = await onConsumeCredits(boxesToUse);
         if (!deducted) {
+          isSubmittingRef.current = false;
           setIsSimulationRunning(false);
           return;
         }
@@ -230,6 +243,7 @@ export default function MinesApp({
         const playDate = new Date();
         playDate.setMinutes(playDate.getMinutes() + minutesToAdd);
         setPlayTime(playDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        isSubmittingRef.current = false;
         setIsSimulationRunning(false);
         setShowPrediction(true);
         addToast?.('Prediction matrix calculated!', 'success');
@@ -238,6 +252,7 @@ export default function MinesApp({
       console.error(err);
       setPredictError('Error processing prediction. Try again.');
       addToast?.('Error processing prediction. Try again.', 'error');
+      isSubmittingRef.current = false;
       setIsSimulationRunning(false);
     }
   };

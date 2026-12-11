@@ -56,7 +56,7 @@ async function findExistingApprovedOrPending(supabaseAdmin, { cleanTxId, moolreT
   const rows = results.map((r) => r.data).filter(Boolean);
   const approved = rows.find((r) => r.status === 'approved') || null;
   const pending = rows.find((r) => r.status === 'pending') || null;
-  return { approved, pending };
+  return { approved, pending, rows };
 }
 
 async function handleManualVerification({ res, user, supabaseAdmin, body }) {
@@ -180,7 +180,7 @@ async function handleManualVerification({ res, user, supabaseAdmin, body }) {
   }
 
   const paidAmount = parsePaidAmount(matchedData);
-  if (paidAmount !== null && paidAmount > 0 && paidAmount < pkgMeta.amount) {
+  if (paidAmount !== null && paidAmount < pkgMeta.amount) {
     return res.status(200).json({
       ok: true,
       txStatus: 'failed',
@@ -192,7 +192,7 @@ async function handleManualVerification({ res, user, supabaseAdmin, body }) {
   const moolreExtRef = matchedData.externalref ? String(matchedData.externalref).trim() : '';
   const payerPhone = matchedData.payer ? String(matchedData.payer) : 'Moolre Verified';
 
-  // Replay check against Moolre's canonical transactionid & externalref
+  // Replay & ownership check against Moolre's canonical transactionid & externalref
   const postCheck = await findExistingApprovedOrPending(supabaseAdmin, {
     cleanTxId,
     moolreTxId,
@@ -227,15 +227,26 @@ async function handleManualVerification({ res, user, supabaseAdmin, body }) {
     });
   }
 
+  // Block cross-account hijacking: never allow claiming another user's pending/existing transaction
+  const otherUserTx = postCheck.rows.find((r) => r.user_id && r.user_id !== user.id);
+  if (otherUserTx) {
+    return res.status(200).json({
+      ok: true,
+      txStatus: 'failed',
+      message: 'This Transaction ID belongs to a different FlipCord account.',
+    });
+  }
+
   // Decide which pending row to credit atomically
   let targetExternalRef;
   if (postCheck.pending && postCheck.pending.user_id === user.id && postCheck.pending.external_ref) {
     targetExternalRef = postCheck.pending.external_ref;
   } else {
-    targetExternalRef = cleanTxId;
+    targetExternalRef = moolreExtRef || cleanTxId;
     const { error: insertErr } = await supabaseAdmin.from('momo_transactions').insert({
-      tx_id: cleanTxId.toLowerCase(),
-      external_ref: cleanTxId,
+      tx_id: targetExternalRef.toLowerCase(),
+      external_ref: targetExternalRef,
+      moolre_transaction_id: moolreTxId,
       provider: 'moolre',
       channel: 'MANUAL_VERIFY',
       momo_phone: payerPhone,
@@ -247,7 +258,15 @@ async function handleManualVerification({ res, user, supabaseAdmin, body }) {
       status: 'pending',
     });
 
-    if (insertErr && insertErr.code !== '23505') {
+    if (insertErr) {
+      if (insertErr.code === '23505') {
+        // Concurrent request already created/claimed this transaction
+        return res.status(200).json({
+          ok: true,
+          txStatus: 'duplicate',
+          message: 'This payment is already being processed or has been credited.',
+        });
+      }
       throw new Error('Could not record verified payment: ' + insertErr.message);
     }
   }
@@ -259,6 +278,13 @@ async function handleManualVerification({ res, user, supabaseAdmin, body }) {
   });
 
   if (rpcErr) {
+    if (rpcErr.code === '23505') {
+      return res.status(200).json({
+        ok: true,
+        txStatus: 'duplicate',
+        message: 'This payment has already been credited.',
+      });
+    }
     throw new Error('Payment confirmed, but crediting failed: ' + rpcErr.message);
   }
 
@@ -356,7 +382,7 @@ export default async function handler(req, res) {
     // txstatus === 1 -> Moolre confirmed payment succeeded!
     if (txStatusNum === 1) {
       const paidAmount = parsePaidAmount(data);
-      if (paidAmount !== null && paidAmount > 0 && paidAmount < Number(amount)) {
+      if (paidAmount !== null && paidAmount < Number(amount)) {
         return res.status(200).json({
           ok: true,
           txStatus: 'failed',

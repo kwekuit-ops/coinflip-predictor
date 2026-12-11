@@ -74,6 +74,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [creditedBalance, setCreditedBalance] = useState(null);
+  const [creditedTokens, setCreditedTokens] = useState(null);
   const [status, setStatus] = useState({ type: '', message: '' });
 
   const initialTimerRef = useRef(null);
@@ -108,6 +109,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
     setCheckingStatus(false);
     setPollTimedOut(false);
     setCreditedBalance(null);
+    setCreditedTokens(null);
     setStatus({ type: '', message: '' });
   }, [stopPolling]);
 
@@ -131,6 +133,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
       stopPolling();
       if (confirmedRef) setExternalRef(confirmedRef);
       setCreditedBalance(newCredits);
+      setCreditedTokens(addedTokens);
       setStatus({ type: '', message: '' });
       setStep('done');
       if (onPaymentSuccess) {
@@ -333,7 +336,6 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
 
           {/* Sheet */}
           <motion.div
-            key={step}
             initial={{ opacity: 0, y: 28 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 28 }}
@@ -412,9 +414,9 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
               </>
             )}
 
-            {/* ── STEP 2: MOOLRE HOSTED CHECKOUT IFRAME ── */}
-            {step === 'checkout' && selectedPkg && (
-              <>
+            {/* ── STEP 2: MOOLRE HOSTED CHECKOUT IFRAME (kept mounted while in Manual ID view so iframe doesn't reload) ── */}
+            {(step === 'checkout' || step === 'manual') && selectedPkg && checkoutUrl && (
+              <div className={step === 'checkout' ? 'flex flex-col flex-1 min-h-0' : 'hidden'}>
                 <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-white/8 bg-[#141418] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <button
@@ -544,7 +546,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                   </div>
                   {externalRef && <span className="font-mono text-zinc-600">Ref: {externalRef}</span>}
                 </div>
-              </>
+              </div>
             )}
 
             {/* ── STEP 3: MANUAL TRANSACTION ID VERIFICATION ── */}
@@ -670,8 +672,10 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                 <div className="space-y-1.5">
                   <h3 className="font-display text-2xl font-black text-white">Payment Successful!</h3>
                   <p className="text-sm text-zinc-400">
-                    <span className="text-emerald-400 font-bold">+{selectedPkg.amount} tokens</span> have
-                    been credited to your account.
+                    <span className="text-emerald-400 font-bold">
+                      +{creditedTokens ?? selectedPkg.amount} tokens
+                    </span>{' '}
+                    have been credited to your account.
                   </p>
                   {creditedBalance !== null && (
                     <p className="text-xs text-zinc-500 pt-1">
