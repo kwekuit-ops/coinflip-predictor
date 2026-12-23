@@ -64,9 +64,10 @@ export default function PenaltyApp({
   // Tabs: 'predictor' | 'history'
   const [activeTab, setActiveTab] = useState('predictor');
 
-  // Game Mode: 'single_shot' | 'series' & active Series kick step (1..4)
+  // Game Mode: 'single_shot' | 'series' & active Series session state (upload once on Kick 1, Kicks 2–4 reuse session)
   const [gameMode, setGameMode] = useState('single_shot');
   const [seriesKick, setSeriesKick] = useState(1);
+  const [activeSeriesUploadId, setActiveSeriesUploadId] = useState(null);
 
   // Upload Popup Modal state (triggered when user hits PREDICT)
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -131,7 +132,7 @@ export default function PenaltyApp({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  // Step 1: User taps PREDICT -> check balance & open Screenshot Upload popup
+  // Step 1: User taps PREDICT -> check balance; in an active Series (Kicks 2–4), skip upload popup and predict directly!
   const handleOpenPredictModal = () => {
     if (isAnalyzing) return;
     setErrorBanner(null);
@@ -146,8 +147,83 @@ export default function PenaltyApp({
       return;
     }
 
+    // Active Series continuation (Kicks 2, 3, 4): no need to upload another screenshot
+    if (gameMode === 'series' && activeSeriesUploadId && seriesKick < 4) {
+      const nextKick = seriesKick + 1;
+      handleContinueSeriesKick(nextKick);
+      return;
+    }
+
+    // Fresh Single Shot or new Series (Kick 1): open screenshot upload popup
     clearSelectedFile();
     setShowUploadModal(true);
+  };
+
+  // Continue an active Series (Kicks 2–4) without requiring another screenshot upload
+  const handleContinueSeriesKick = async (nextKick) => {
+    if (submitLockRef.current || isAnalyzing || !activeSeriesUploadId) return;
+
+    submitLockRef.current = true;
+    setIsAnalyzing(true);
+    setErrorBanner(null);
+
+    try {
+      const [res] = await Promise.all([
+        analyzePenaltyScreenshot({
+          gameMode: 'series',
+          idempotencyKey: makeIdempotencyKey(),
+          parentUploadId: activeSeriesUploadId,
+          seriesKick: nextKick,
+        }),
+        new Promise((r) => setTimeout(r, 950)),
+      ]);
+
+      if (typeof res.credits === 'number' && !Number.isNaN(res.credits)) {
+        onCreditsSync?.(res.credits);
+      }
+
+      if (!res.ok) {
+        if (res.error_code === 'INVALID_SERIES_SESSION') {
+          setActiveSeriesUploadId(null);
+          setSeriesKick(1);
+        }
+        setErrorBanner({
+          title: res.error_code === 'INSUFFICIENT_TOKENS' ? 'Insufficient Tokens' : 'Series Kick Failed',
+          message: res.error || 'Could not predict next kick. No token was charged.',
+          insufficient: res.error_code === 'INSUFFICIENT_TOKENS',
+        });
+        return;
+      }
+
+      setSeriesKick(nextKick);
+      // Once Kick 4 completes, clear activeSeriesUploadId so the next series asks for a fresh screenshot
+      if (nextKick >= 4) {
+        setActiveSeriesUploadId(null);
+      }
+
+      setActiveResult({
+        prediction: res.prediction,
+        extracted: res.extracted,
+        screenshotUrl: res.screenshotUrl || activeResult?.screenshotUrl || null,
+        charged: Boolean(res.charged),
+      });
+
+      if (res.charged) {
+        addToast?.(
+          `Series Kick #${nextKick}: Shoot ${res.prediction?.recommended_position} (1 token used)`,
+          'success',
+          4000
+        );
+      }
+    } catch (err) {
+      setErrorBanner({
+        title: 'Connection Error',
+        message: err.message || 'Could not reach server. No token was charged.',
+      });
+    } finally {
+      setIsAnalyzing(false);
+      submitLockRef.current = false;
+    }
   };
 
   const handleFilePicked = (file) => {
@@ -208,6 +284,7 @@ export default function PenaltyApp({
           mimeType: payloadMime,
           gameMode,
           idempotencyKey: payloadIdem,
+          seriesKick: gameMode === 'series' ? seriesKick : undefined,
         }),
         new Promise((r) => setTimeout(r, 1100)),
       ]);
@@ -237,8 +314,14 @@ export default function PenaltyApp({
         charged: Boolean(res.charged),
       });
 
-      if (res.extracted?.kick_number >= 1 && res.extracted?.kick_number <= 4) {
-        setSeriesKick(res.extracted.kick_number);
+      if (gameMode === 'series') {
+        const resolvedKick =
+          res.extracted?.kick_number >= 1 && res.extracted?.kick_number <= 4
+            ? res.extracted.kick_number
+            : seriesKick;
+        setSeriesKick(resolvedKick);
+        // Keep session active for remaining kicks (2..4) without needing another upload
+        setActiveSeriesUploadId(resolvedKick < 4 ? res.prediction?.upload_id || null : null);
       }
 
       if (res.charged) {
@@ -348,11 +431,26 @@ export default function PenaltyApp({
             <div className="glass-card rounded-2xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between px-1">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                  Series Progression
+                  Series Progression {activeSeriesUploadId ? '· Active' : ''}
                 </span>
-                <span className="text-[10px] font-mono font-bold text-blue-400">
-                  Kick {seriesKick} of 4
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold text-blue-400">
+                    Kick {seriesKick} of 4
+                  </span>
+                  {activeSeriesUploadId && (
+                    <button
+                      type="button"
+                      disabled={isAnalyzing}
+                      onClick={() => {
+                        setActiveSeriesUploadId(null);
+                        setSeriesKick(1);
+                      }}
+                      className="text-[10px] font-semibold text-zinc-400 hover:text-yellow-400 underline cursor-pointer"
+                    >
+                      New Series
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {SERIES_MULTIPLIERS.map(({ kick, mult }) => {
@@ -399,7 +497,13 @@ export default function PenaltyApp({
                     key={m.id}
                     type="button"
                     disabled={isAnalyzing}
-                    onClick={() => setGameMode(m.id)}
+                    onClick={() => {
+                      setGameMode(m.id);
+                      if (m.id === 'single_shot') {
+                        setActiveSeriesUploadId(null);
+                        setSeriesKick(1);
+                      }
+                    }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
                       gameMode === m.id
                         ? 'bg-emerald-500 text-black'
@@ -474,7 +578,11 @@ export default function PenaltyApp({
               ) : (
                 <>
                   <Target size={16} />
-                  <span>PREDICT NEXT SHOT (1 TOKEN)</span>
+                  <span>
+                    {gameMode === 'series' && activeSeriesUploadId && seriesKick < 4
+                      ? `PREDICT KICK ${seriesKick + 1} (1 TOKEN)`
+                      : 'PREDICT NEXT SHOT (1 TOKEN)'}
+                  </span>
                 </>
               )}
             </button>

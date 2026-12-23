@@ -8,7 +8,14 @@ async function getAccessToken() {
   return token;
 }
 
-export async function analyzePenaltyScreenshot({ imageBase64, mimeType, gameMode, idempotencyKey }) {
+export async function analyzePenaltyScreenshot({
+  imageBase64,
+  mimeType,
+  gameMode,
+  idempotencyKey,
+  parentUploadId,
+  seriesKick,
+}) {
   const token = await getAccessToken();
   const res = await fetch('/api/penalty-analyze', {
     method: 'POST',
@@ -16,7 +23,14 @@ export async function analyzePenaltyScreenshot({ imageBase64, mimeType, gameMode
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ imageBase64, mimeType, gameMode, idempotencyKey }),
+    body: JSON.stringify({
+      imageBase64,
+      mimeType,
+      gameMode,
+      idempotencyKey,
+      parentUploadId,
+      seriesKick,
+    }),
   });
 
   const contentType = res.headers.get('content-type') || '';

@@ -63,7 +63,14 @@ export default async function handler(req, res) {
       });
     }
 
-    const { imageBase64, mimeType, gameMode, idempotencyKey: rawIdemKey } = req.body || {};
+    const {
+      imageBase64,
+      mimeType,
+      gameMode,
+      idempotencyKey: rawIdemKey,
+      parentUploadId,
+      seriesKick,
+    } = req.body || {};
 
     if (gameMode !== 'single_shot' && gameMode !== 'series') {
       return res.status(400).json({
@@ -133,140 +140,226 @@ export default async function handler(req, res) {
       });
     }
 
-    // 3. Validate image format, size, magic bytes, and pixel integrity
-    const valStart = Date.now();
-    const decoded = validateAndDecodeScreenshot(imageBase64, mimeType);
-    if (!decoded.ok) {
-      await logAnalysis(admin, {
-        userId: user.id,
-        stage: 'validation',
-        status: 'rejected',
-        latencyMs: Date.now() - valStart,
-        errorCode: decoded.code,
-        details: { reason: decoded.reason, declaredMime: mimeType || null },
-      });
-      return res.status(400).json({
-        ok: false,
-        error_code: decoded.code,
-        error: decoded.reason,
-        charged: false,
-        credits: profile.credits,
-      });
-    }
+    // 3 & 4. Either validate a newly uploaded screenshot OR continue an already-verified Series session (Kicks 2–4)
+    let uploadId = crypto.randomUUID();
+    let finalStoragePath = null;
+    let extractedRow = null;
+    let extracted = null;
 
-    // 4. Run separated server-side Computer Vision screenshot extractor
-    const cvStart = Date.now();
-    const extracted = analyzePenaltyScreenshotPixels(decoded);
-    const cvLatency = Date.now() - cvStart;
+    if (gameMode === 'series' && parentUploadId && !imageBase64) {
+      // Verify the parent upload belongs to this user and was already validated as a genuine Penalty screenshot
+      const { data: parentUpload, error: parentErr } = await admin
+        .from('penalty_screenshot_uploads')
+        .select('id, storage_path, file_mime, file_size_bytes, image_width, image_height, sha256_hash, status')
+        .eq('id', parentUploadId)
+        .eq('user_id', user.id)
+        .eq('status', 'valid')
+        .maybeSingle();
 
-    const uploadId = crypto.randomUUID();
-    const storagePath = `${user.id}/${uploadId}.${decoded.ext}`;
+      if (parentErr || !parentUpload) {
+        return res.status(400).json({
+          ok: false,
+          error_code: 'INVALID_SERIES_SESSION',
+          error: 'Active Series screenshot session expired. Please upload a fresh screenshot.',
+          charged: false,
+          credits: profile.credits,
+        });
+      }
 
-    // Store screenshot in private bucket for user history & admin review
-    const { error: storageErr } = await admin.storage
-      .from('penalty-screenshots')
-      .upload(storagePath, decoded.buffer, {
-        contentType: decoded.mime,
-        upsert: false,
-      });
+      const { data: parentExtracted } = await admin
+        .from('penalty_extracted_data')
+        .select('goalkeeper_position, available_positions, extraction_confidence, other_signals')
+        .eq('upload_id', parentUpload.id)
+        .maybeSingle();
 
-    const finalStoragePath = storageErr ? null : storagePath;
+      const parsedKick = Math.min(4, Math.max(2, Number(seriesKick) || 2));
+      finalStoragePath = parentUpload.storage_path;
 
-    // Record upload row
-    const { error: uploadInsertErr } = await admin.from('penalty_screenshot_uploads').insert({
-      id: uploadId,
-      user_id: user.id,
-      game_mode: gameMode,
-      storage_path: finalStoragePath,
-      file_mime: decoded.mime,
-      file_size_bytes: decoded.sizeBytes,
-      image_width: decoded.width,
-      image_height: decoded.height,
-      sha256_hash: decoded.sha256,
-      status: extracted.is_valid_penalty_screenshot ? 'valid' : 'rejected',
-      rejection_reason: extracted.is_valid_penalty_screenshot ? null : extracted.rejection_reason,
-      idempotency_key: idempotencyKey,
-    });
-
-    if (uploadInsertErr) {
-      await logAnalysis(admin, {
-        userId: user.id,
-        stage: 'validation',
-        status: 'error',
-        latencyMs: Date.now() - startedAt,
-        errorCode: 'UPLOAD_RECORD_FAILED',
-        details: { message: uploadInsertErr.message },
-      });
-      return res.status(500).json({
-        ok: false,
-        error_code: 'DATABASE_ERROR',
-        error: 'Database schema for Penalty Predictor may not be initialized yet. Run SUPABASE_PENALTY_SETUP.sql in Supabase.',
-        charged: false,
-        credits: profile.credits,
-      });
-    }
-
-    // Record extracted data row
-    const { data: extractedRow, error: extErr } = await admin
-      .from('penalty_extracted_data')
-      .insert({
-        upload_id: uploadId,
+      const { error: contUploadErr } = await admin.from('penalty_screenshot_uploads').insert({
+        id: uploadId,
         user_id: user.id,
-        is_valid_penalty_screenshot: extracted.is_valid_penalty_screenshot,
-        detected_mode: extracted.detected_mode,
-        grid_detected: extracted.grid_detected,
-        available_positions: extracted.available_positions,
-        goalkeeper_position: extracted.goalkeeper_position,
-        kick_number: extracted.kick_number,
-        other_signals: extracted.other_signals,
-        extraction_confidence: extracted.extraction_confidence,
-        analyzer_engine: extracted.analyzer_engine,
-        raw_notes: extracted.raw_notes || extracted.rejection_reason || null,
-      })
-      .select('*')
-      .single();
+        game_mode: 'series',
+        storage_path: finalStoragePath,
+        file_mime: parentUpload.file_mime,
+        file_size_bytes: parentUpload.file_size_bytes,
+        image_width: parentUpload.image_width,
+        image_height: parentUpload.image_height,
+        sha256_hash: parentUpload.sha256_hash,
+        status: 'valid',
+        idempotency_key: idempotencyKey,
+      });
 
-    if (extErr) {
-      throw new Error(`Failed to persist extracted data: ${extErr.message}`);
-    }
+      if (contUploadErr) {
+        throw new Error(`Failed to record Series continuation: ${contUploadErr.message}`);
+      }
 
-    // Reject invalid / non-Penalty screenshots with ZERO token deduction
-    if (!extracted.is_valid_penalty_screenshot) {
+      extracted = {
+        is_valid_penalty_screenshot: true,
+        detected_mode: 'series',
+        grid_detected: true,
+        available_positions: parentExtracted?.available_positions || [],
+        goalkeeper_position: parentExtracted?.goalkeeper_position || 'R2C3',
+        kick_number: parsedKick,
+        other_signals: {
+          ...(parentExtracted?.other_signals || {}),
+          continuedFromUploadId: parentUpload.id,
+          seriesKick: parsedKick,
+        },
+        extraction_confidence: parentExtracted?.extraction_confidence || 0.9,
+        analyzer_engine: 'cv_series_continuation_v1',
+        raw_notes: `Series Kick #${parsedKick} continued from verified upload ${parentUpload.id}.`,
+      };
+
+      const { data: contExtRow, error: contExtErr } = await admin
+        .from('penalty_extracted_data')
+        .insert({
+          upload_id: uploadId,
+          user_id: user.id,
+          ...extracted,
+        })
+        .select('*')
+        .single();
+
+      if (contExtErr) {
+        throw new Error(`Failed to persist Series extracted data: ${contExtErr.message}`);
+      }
+      extractedRow = contExtRow;
+    } else {
+      // Standard path: Validate image format, size, magic bytes, and pixel integrity
+      const valStart = Date.now();
+      const decoded = validateAndDecodeScreenshot(imageBase64, mimeType);
+      if (!decoded.ok) {
+        await logAnalysis(admin, {
+          userId: user.id,
+          stage: 'validation',
+          status: 'rejected',
+          latencyMs: Date.now() - valStart,
+          errorCode: decoded.code,
+          details: { reason: decoded.reason, declaredMime: mimeType || null },
+        });
+        return res.status(400).json({
+          ok: false,
+          error_code: decoded.code,
+          error: decoded.reason,
+          charged: false,
+          credits: profile.credits,
+        });
+      }
+
+      // Run separated server-side Computer Vision screenshot extractor
+      const cvStart = Date.now();
+      extracted = analyzePenaltyScreenshotPixels(decoded);
+      const cvLatency = Date.now() - cvStart;
+
+      const storagePath = `${user.id}/${uploadId}.${decoded.ext}`;
+
+      // Store screenshot in private bucket for user history & admin review
+      const { error: storageErr } = await admin.storage
+        .from('penalty-screenshots')
+        .upload(storagePath, decoded.buffer, {
+          contentType: decoded.mime,
+          upsert: false,
+        });
+
+      finalStoragePath = storageErr ? null : storagePath;
+
+      // Record upload row
+      const { error: uploadInsertErr } = await admin.from('penalty_screenshot_uploads').insert({
+        id: uploadId,
+        user_id: user.id,
+        game_mode: gameMode,
+        storage_path: finalStoragePath,
+        file_mime: decoded.mime,
+        file_size_bytes: decoded.sizeBytes,
+        image_width: decoded.width,
+        image_height: decoded.height,
+        sha256_hash: decoded.sha256,
+        status: extracted.is_valid_penalty_screenshot ? 'valid' : 'rejected',
+        rejection_reason: extracted.is_valid_penalty_screenshot ? null : extracted.rejection_reason,
+        idempotency_key: idempotencyKey,
+      });
+
+      if (uploadInsertErr) {
+        await logAnalysis(admin, {
+          userId: user.id,
+          stage: 'validation',
+          status: 'error',
+          latencyMs: Date.now() - startedAt,
+          errorCode: 'UPLOAD_RECORD_FAILED',
+          details: { message: uploadInsertErr.message },
+        });
+        return res.status(500).json({
+          ok: false,
+          error_code: 'DATABASE_ERROR',
+          error: 'Database schema for Penalty Predictor may not be initialized yet. Run SUPABASE_PENALTY_SETUP.sql in Supabase.',
+          charged: false,
+          credits: profile.credits,
+        });
+      }
+
+      // Record extracted data row
+      const { data: extRow, error: extErr } = await admin
+        .from('penalty_extracted_data')
+        .insert({
+          upload_id: uploadId,
+          user_id: user.id,
+          is_valid_penalty_screenshot: extracted.is_valid_penalty_screenshot,
+          detected_mode: extracted.detected_mode,
+          grid_detected: extracted.grid_detected,
+          available_positions: extracted.available_positions,
+          goalkeeper_position: extracted.goalkeeper_position,
+          kick_number: gameMode === 'series' && seriesKick ? Number(seriesKick) : extracted.kick_number,
+          other_signals: extracted.other_signals,
+          extraction_confidence: extracted.extraction_confidence,
+          analyzer_engine: extracted.analyzer_engine,
+          raw_notes: extracted.raw_notes || extracted.rejection_reason || null,
+        })
+        .select('*')
+        .single();
+
+      if (extErr) {
+        throw new Error(`Failed to persist extracted data: ${extErr.message}`);
+      }
+      extractedRow = extRow;
+
+      // Reject invalid / non-Penalty screenshots with ZERO token deduction
+      if (!extracted.is_valid_penalty_screenshot) {
+        await logAnalysis(admin, {
+          uploadId,
+          userId: user.id,
+          stage: 'vision_cv',
+          status: 'rejected',
+          latencyMs: cvLatency,
+          errorCode: 'INVALID_SCREENSHOT',
+          details: { reason: extracted.rejection_reason, signals: extracted.other_signals },
+        });
+
+        return res.status(422).json({
+          ok: false,
+          error_code: 'INVALID_SCREENSHOT',
+          error:
+            extracted.rejection_reason ||
+            'Screenshot could not be verified as a clear 1win Penalty game screen. Please upload another screenshot.',
+          charged: false,
+          credits: profile.credits,
+          extracted: extractedRow,
+        });
+      }
+
       await logAnalysis(admin, {
         uploadId,
         userId: user.id,
         stage: 'vision_cv',
-        status: 'rejected',
+        status: 'ok',
         latencyMs: cvLatency,
-        errorCode: 'INVALID_SCREENSHOT',
-        details: { reason: extracted.rejection_reason, signals: extracted.other_signals },
-      });
-
-      return res.status(422).json({
-        ok: false,
-        error_code: 'INVALID_SCREENSHOT',
-        error:
-          extracted.rejection_reason ||
-          'Screenshot could not be verified as a clear 1win Penalty game screen. Please upload another screenshot.',
-        charged: false,
-        credits: profile.credits,
-        extracted: extractedRow,
+        details: {
+          detected_mode: extracted.detected_mode,
+          goalkeeper_position: extracted.goalkeeper_position,
+          kick_number: extracted.kick_number,
+          confidence: extracted.extraction_confidence,
+        },
       });
     }
-
-    await logAnalysis(admin, {
-      uploadId,
-      userId: user.id,
-      stage: 'vision_cv',
-      status: 'ok',
-      latencyMs: cvLatency,
-      details: {
-        detected_mode: extracted.detected_mode,
-        goalkeeper_position: extracted.goalkeeper_position,
-        kick_number: extracted.kick_number,
-        confidence: extracted.extraction_confidence,
-      },
-    });
 
     // 5. Run separated Statistical Prediction Engine on the mode-specific historical dataset
     const engineStart = Date.now();
