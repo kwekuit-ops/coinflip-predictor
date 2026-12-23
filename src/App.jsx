@@ -9,9 +9,6 @@ import {
   AlertCircle,
   Info,
   LayoutDashboard,
-  LayoutGrid,
-  Coins,
-  Grid3X3,
   Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -457,7 +454,7 @@ const App = () => {
         colors: ['#facc15', '#34d399', '#60a5fa'],
       });
       addToast(
-        `⚡ Payment confirmed! +${addedTokens} tokens added to your shared wallet.`,
+        `Payment confirmed! +${addedTokens} tokens added to your shared wallet.`,
         'success',
         5500
       );
@@ -542,7 +539,7 @@ const App = () => {
   const handleAuthSuccess = (u) => {
     setShowAuth(false);
     const display = u?.email ? emailToPhone(u.email) : '';
-    addToast(`Welcome${display ? `, ${display}` : ''}! ☁️ Tokens synced.`, 'success', 4000);
+    addToast(`Welcome${display ? `, ${display}` : ''}! Tokens synced.`, 'success', 4000);
     if (pendingViewRef.current) {
       const target = pendingViewRef.current;
       pendingViewRef.current = null;
@@ -640,27 +637,31 @@ const App = () => {
             </div>
           </button>
 
-          {/* Quick Predictor Switcher (desktop inline) */}
-          <nav className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/8">
+          {/* Top Navigation (desktop inline) */}
+          <nav className="hidden sm:flex items-center gap-6" aria-label="Primary navigation">
             {[
-              { id: 'hub', label: 'Hub', Icon: LayoutGrid },
-              { id: 'coinflip', label: 'CoinFlip', Icon: Coins },
-              { id: 'mines', label: 'Mines', Icon: Grid3X3 },
-            ].map(({ id, label, Icon }) => {
+              { id: 'hub', label: 'Home' },
+              { id: 'coinflip', label: 'CoinFlip' },
+              { id: 'mines', label: 'Mines' },
+            ].map(({ id, label }) => {
               const active = activeView === id;
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => handleNavigate(id)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all ${
-                    active
-                      ? 'bg-gradient-to-r from-yellow-500 to-amber-500 text-black shadow-sm'
-                      : 'text-zinc-400 hover:text-white'
+                  className={`relative py-2 text-xs font-semibold tracking-wide transition-colors cursor-pointer ${
+                    active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  <Icon size={13} />
                   <span>{label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="desktop-nav-underline"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                      className="absolute inset-x-0 -bottom-[11px] h-[2px] rounded-full bg-yellow-400"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -735,7 +736,7 @@ const App = () => {
               <button
                 type="button"
                 onClick={() => setShowAuth(true)}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black flex items-center gap-1.5 shadow-[0_4px_16px_rgba(234,179,8,0.28)] active:scale-[0.98]"
+                className="px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-black text-xs font-black flex items-center gap-1.5 active:scale-[0.98] transition-colors"
               >
                 <User size={14} />
                 <span>Sign In</span>
@@ -744,33 +745,35 @@ const App = () => {
           </div>
         </div>
 
-        {/* Mobile Predictor Switcher bar */}
-        <div className="sm:hidden px-3 pb-2.5">
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/8">
-            {[
-              { id: 'hub', label: 'Hub', Icon: LayoutGrid },
-              { id: 'coinflip', label: 'CoinFlip', Icon: Coins },
-              { id: 'mines', label: 'Mines', Icon: Grid3X3 },
-            ].map(({ id, label, Icon }) => {
-              const active = activeView === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleNavigate(id)}
-                  className={`py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    active
-                      ? 'bg-gradient-to-r from-yellow-500 to-amber-500 text-black'
-                      : 'text-zinc-400'
-                  }`}
-                >
-                  <Icon size={12} />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Mobile Navigation Tabs */}
+        <nav className="sm:hidden border-t border-white/[0.06] grid grid-cols-3" aria-label="Mobile navigation">
+          {[
+            { id: 'hub', label: 'Home' },
+            { id: 'coinflip', label: 'CoinFlip' },
+            { id: 'mines', label: 'Mines' },
+          ].map(({ id, label }) => {
+            const active = activeView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handleNavigate(id)}
+                className={`relative py-2.5 text-xs font-semibold transition-colors ${
+                  active ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <span>{label}</span>
+                {active && (
+                  <motion.span
+                    layoutId="mobile-nav-underline"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className="absolute inset-x-4 bottom-0 h-[2px] rounded-full bg-yellow-400"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {/* Contextual Back Bar (shown whenever a predictor tab is open) */}

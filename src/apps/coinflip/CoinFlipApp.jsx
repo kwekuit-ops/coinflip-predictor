@@ -139,7 +139,7 @@ export default function CoinFlipApp({
 
           {/* Synced account badge */}
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-emerald-500/5 border-emerald-500/15 text-emerald-500 text-[10px] font-medium justify-between">
-            <span className="truncate">☁️ Synced · {emailToPhone(user.email)}</span>
+            <span className="truncate">Synced · {emailToPhone(user.email)}</span>
             {Object.keys(connectedAccounts || {}).length > 0 && (
               <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 shrink-0">
                 {Object.keys(connectedAccounts).length} Platform

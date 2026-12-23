@@ -141,7 +141,7 @@ function FormattedSupportText({ content, onCopy, copiedId }) {
 const makeWelcomeMessage = () => ({
   id: 'welcome-' + Date.now(),
   sender: 'bot',
-  text: "Hello! 👋 Welcome to **FlipCord Support**.\n\nNeed help with Moolre MoMo top-ups, CoinFlip Predictor, Mines Predictor, or your token balance? Pick a topic below or type your question.",
+  text: "Hello! Welcome to **FlipCord Support**.\n\nNeed help with Moolre MoMo top-ups, CoinFlip Predictor, Mines Predictor, or your token balance? Pick a topic below or type your question.",
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   showActions: true,
 });
@@ -354,7 +354,7 @@ export default function HelpDeskBot({
       setTicketPhone('');
 
       addBotMessage(
-        `Ticket submitted! 🎉\n\n• **Reference:** \`${res.ticket.id}\`\n• **Category:** ${ticketCategory}\n• **Status:** Open for Admin Review\n\nKeep your MoMo SMS reference handy if this is about a payment.`,
+        `Ticket submitted!\n\n• **Reference:** \`${res.ticket.id}\`\n• **Category:** ${ticketCategory}\n• **Status:** Open for Admin Review\n\nKeep your MoMo SMS reference handy if this is about a payment.`,
         { cta: [{ label: 'Back to Topics', action: 'menu' }] }
       );
     } catch {
@@ -370,7 +370,7 @@ export default function HelpDeskBot({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 lg:bottom-6 lg:right-6 z-40 w-11 h-11 lg:w-auto lg:h-auto lg:px-4 lg:py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black shadow-[0_8px_28px_rgba(234,179,8,0.35)] border border-yellow-300/40 flex items-center justify-center gap-2 active:scale-95 transition-transform"
+          className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 lg:bottom-6 lg:right-6 z-40 w-11 h-11 lg:w-auto lg:h-auto lg:px-4 lg:py-2.5 rounded-full bg-yellow-400 hover:bg-yellow-300 text-black text-xs font-black border border-yellow-300/40 flex items-center justify-center gap-2 active:scale-95 transition-all"
           title="Open FlipCord Support"
           aria-label="Open FlipCord Support"
         >

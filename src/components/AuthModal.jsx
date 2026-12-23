@@ -260,7 +260,7 @@ const AuthModal = ({ isOpen, onClose, onAuthSuccess }) => {
               </button>
 
               <p className="text-[10px] text-center text-zinc-600">
-                📱 No SMS needed · Your tokens are securely saved in the cloud
+                No SMS needed · Your tokens are securely saved in the cloud
               </p>
             </form>
           </motion.div>

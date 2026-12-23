@@ -1,136 +1,224 @@
 import { motion } from 'framer-motion';
 import {
   Zap,
-  ShieldCheck,
-  ShieldAlert,
   User,
   Wallet,
-  Sparkles,
   ArrowUpRight,
 } from 'lucide-react';
-import coinImg from '../assets/coin.png';
 
 const MinesPosterArtwork = () => (
-  <div className="relative w-full h-36 sm:h-44 flex items-center justify-center overflow-hidden select-none">
-    {/* Subtle tilted background 3x3 Mines tiles */}
-    <div
-      className="grid grid-cols-3 gap-2 opacity-40 -rotate-6 scale-110 pointer-events-none"
-      aria-hidden
-    >
-      {Array.from({ length: 9 }, (_, i) => (
-        <div
-          key={i}
-          className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl border ${
-            i === 4
-              ? 'bg-amber-500/25 border-amber-400/50'
-              : i === 2 || i === 6
-              ? 'bg-[#1b2944] border-blue-400/20'
-              : 'bg-[#152036] border-white/10'
-          } shadow-[0_4px_0_rgba(0,0,0,0.45)] flex items-center justify-center`}
-        >
-          {(i === 2 || i === 6) && (
-            <svg viewBox="0 0 100 100" className="w-5 h-5 opacity-45">
-              <path
-                d="M50 8 L63 36 L94 39 L71 60 L78 90 L50 74 L22 90 L29 60 L6 39 L37 36 Z"
-                fill="#fbbf24"
-              />
-            </svg>
-          )}
-        </div>
-      ))}
-    </div>
-
-    {/* Warm radial glow behind hero star */}
-    <div
-      className="absolute w-32 h-32 rounded-full bg-amber-500/30 blur-2xl pointer-events-none"
-      aria-hidden
-    />
-
-    {/* Hero 3D Glowing Mines Star */}
+  <div className="relative w-full h-36 sm:h-44 flex items-center justify-center overflow-visible select-none">
     <motion.div
-      animate={{ y: [0, -4, 0], rotate: [-2, 2, -2] }}
-      transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-      className="absolute inset-0 flex items-center justify-center"
+      animate={{ y: [0, -4, 0] }}
+      transition={{ duration: 4.4, repeat: Infinity, ease: 'easeInOut' }}
+      className="relative group-hover:scale-105 transition-transform duration-300"
     >
       <svg
-        viewBox="0 0 120 120"
-        className="w-28 h-28 sm:w-32 sm:h-32 drop-shadow-[0_14px_24px_rgba(245,158,11,0.45)] group-hover:scale-105 transition-transform duration-300"
+        viewBox="0 0 200 185"
+        className="w-36 h-36 sm:w-44 sm:h-44 drop-shadow-[0_14px_18px_rgba(10,36,46,0.35)]"
+        aria-label="Mines Classic 3D Tiles"
       >
         <defs>
-          <linearGradient id="minesHeroStarFill" x1="15%" y1="5%" x2="85%" y2="95%">
-            <stop offset="0%" stopColor="#FEF08A" />
-            <stop offset="35%" stopColor="#FBBF24" />
-            <stop offset="72%" stopColor="#F97316" />
-            <stop offset="100%" stopColor="#C2410C" />
+          {/* Bottom blue tile */}
+          <linearGradient id="minesBlueSide" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#3B6AA0" />
+            <stop offset="50%" stopColor="#264C78" />
+            <stop offset="100%" stopColor="#1B395C" />
           </linearGradient>
-          <linearGradient id="minesHeroStarRim" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FFFBEB" />
-            <stop offset="100%" stopColor="#EA580C" />
+          <linearGradient id="minesBlueTop" x1="10%" y1="0%" x2="90%" y2="100%">
+            <stop offset="0%" stopColor="#9BC4E8" />
+            <stop offset="50%" stopColor="#5B8FC4" />
+            <stop offset="100%" stopColor="#3B6AA0" />
           </linearGradient>
-          <linearGradient id="minesHeroStarShine" x1="20%" y1="0%" x2="60%" y2="60%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+
+          {/* Top copper-orange tile */}
+          <linearGradient id="minesOrangeSide" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#B85324" />
+            <stop offset="55%" stopColor="#8C3512" />
+            <stop offset="100%" stopColor="#6E260A" />
+          </linearGradient>
+          <linearGradient id="minesOrangeTop" x1="10%" y1="0%" x2="90%" y2="100%">
+            <stop offset="0%" stopColor="#F5A472" />
+            <stop offset="48%" stopColor="#E0753C" />
+            <stop offset="100%" stopColor="#BC5122" />
+          </linearGradient>
+          <linearGradient id="minesStarRecess" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#7C2D12" />
+            <stop offset="100%" stopColor="#B45309" />
           </linearGradient>
         </defs>
-        {/* 3D bottom extrude shadow */}
-        <path
-          d="M60 12 L76 43 L110 47 L85 71 L92 105 L60 88 L28 105 L35 71 L10 47 L44 43 Z"
-          transform="translate(0 5)"
-          fill="#7C2D12"
-          opacity="0.75"
-        />
-        {/* Main glossy star */}
-        <path
-          d="M60 10 L76 41 L110 45 L85 69 L92 103 L60 86 L28 103 L35 69 L10 45 L44 41 Z"
-          fill="url(#minesHeroStarFill)"
-          stroke="url(#minesHeroStarRim)"
-          strokeWidth="3.5"
-          strokeLinejoin="round"
-        />
-        {/* Top facet specular highlight */}
-        <path
-          d="M60 15 L73 42 L60 58 L47 42 Z"
-          fill="url(#minesHeroStarShine)"
-        />
+
+        {/* ── BOTTOM ISOMETRIC BLUE TILE (with recessed X) ── */}
+        <g transform="translate(94 126)">
+          {/* 3D Extruded thickness */}
+          <g transform="translate(0 12) scale(1 0.58) rotate(45)">
+            <rect x="-54" y="-54" width="108" height="108" rx="18" fill="url(#minesBlueSide)" />
+          </g>
+          {/* Top face */}
+          <g transform="scale(1 0.58) rotate(45)">
+            <rect
+              x="-54"
+              y="-54"
+              width="108"
+              height="108"
+              rx="18"
+              fill="url(#minesBlueTop)"
+              stroke="#D6ECFF"
+              strokeWidth="2.5"
+              strokeOpacity="0.65"
+            />
+            {/* Recessed X cutout */}
+            <g transform="rotate(-45)">
+              <rect x="-26" y="-8" width="52" height="16" rx="5" fill="#132B47" />
+              <rect x="-8" y="-26" width="16" height="52" rx="5" fill="#132B47" />
+              <rect x="-24" y="-6" width="48" height="12" rx="4" fill="#1E3F66" opacity="0.6" />
+            </g>
+          </g>
+        </g>
+
+        {/* ── TOP ISOMETRIC ORANGE TILE (with recessed Star) ── */}
+        <g transform="translate(106 66)">
+          {/* Drop shadow onto blue tile */}
+          <g transform="translate(-8 20) scale(1 0.58) rotate(45)" opacity="0.28">
+            <rect x="-52" y="-52" width="104" height="104" rx="18" fill="#0A1B2A" />
+          </g>
+          {/* 3D Extruded thickness */}
+          <g transform="translate(0 12) scale(1 0.58) rotate(45)">
+            <rect x="-54" y="-54" width="108" height="108" rx="18" fill="url(#minesOrangeSide)" />
+          </g>
+          {/* Top face */}
+          <g transform="scale(1 0.58) rotate(45)">
+            <rect
+              x="-54"
+              y="-54"
+              width="108"
+              height="108"
+              rx="18"
+              fill="url(#minesOrangeTop)"
+              stroke="#FFE4D1"
+              strokeWidth="2.5"
+              strokeOpacity="0.7"
+            />
+            {/* Recessed 5-point Star cutout */}
+            <g transform="rotate(-45) translate(-50 -50)">
+              <path
+                d="M50 16 L60 39 L85 42 L66 59 L72 83 L50 70 L28 83 L34 59 L15 42 L40 39 Z"
+                fill="url(#minesStarRecess)"
+                stroke="#6C230A"
+                strokeWidth="3"
+                strokeLinejoin="round"
+              />
+            </g>
+          </g>
+        </g>
       </svg>
     </motion.div>
   </div>
 );
 
 const CoinFlipPosterArtwork = () => (
-  <div className="relative w-full h-36 sm:h-44 flex items-center justify-center overflow-hidden select-none">
-    {/* Sunburst / warm studio glow */}
-    <div
-      className="absolute w-36 h-36 rounded-full bg-yellow-200/35 blur-2xl pointer-events-none"
-      aria-hidden
-    />
-
-    {/* Floating tilted 3D Coin */}
+  <div className="relative w-full h-36 sm:h-44 flex items-center justify-center overflow-visible select-none">
     <motion.div
-      animate={{ y: [0, -5, 0], rotate: [-6, -2, -6] }}
+      animate={{ y: [0, -4, 0] }}
       transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut' }}
       className="relative group-hover:scale-105 transition-transform duration-300"
     >
-      {/* 3D metallic edge thickness */}
-      <div
-        className="w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-gradient-to-br from-amber-700 via-yellow-800 to-amber-950 translate-y-2 translate-x-1 absolute inset-0 shadow-[0_18px_30px_rgba(0,0,0,0.45)]"
-        aria-hidden
-      />
+      <svg
+        viewBox="0 0 180 180"
+        className="w-36 h-36 sm:w-44 sm:h-44 drop-shadow-[0_14px_18px_rgba(92,35,6,0.35)]"
+        aria-label="3D Gold Dollar Coin"
+      >
+        <defs>
+          <linearGradient id="cfRimSide" x1="15%" y1="10%" x2="85%" y2="95%">
+            <stop offset="0%" stopColor="#FFF7CC" />
+            <stop offset="30%" stopColor="#EAB308" />
+            <stop offset="68%" stopColor="#92400E" />
+            <stop offset="100%" stopColor="#451A03" />
+          </linearGradient>
+          <linearGradient id="cfOuterFace" x1="10%" y1="5%" x2="90%" y2="95%">
+            <stop offset="0%" stopColor="#FEF08A" />
+            <stop offset="45%" stopColor="#FACC15" />
+            <stop offset="100%" stopColor="#B45309" />
+          </linearGradient>
+          <linearGradient id="cfInnerFace" x1="15%" y1="10%" x2="85%" y2="90%">
+            <stop offset="0%" stopColor="#FDE047" />
+            <stop offset="55%" stopColor="#EAB308" />
+            <stop offset="100%" stopColor="#A16207" />
+          </linearGradient>
+          <linearGradient id="cfDollarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#713F12" />
+            <stop offset="100%" stopColor="#92400E" />
+          </linearGradient>
+        </defs>
 
-      {/* Front glossy gold coin face using real coin asset */}
-      <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border-[4px] border-yellow-200/85 shadow-[inset_0_2px_10px_rgba(255,255,255,0.55)] bg-gradient-to-br from-yellow-300 via-amber-400 to-amber-600">
-        <img
-          src={coinImg}
-          alt="CoinFlip Gold Coin"
-          draggable={false}
-          className="w-full h-full object-cover scale-[1.08]"
-        />
-        {/* Glossy specular sweep */}
-        <div
-          className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/15 to-white/35 pointer-events-none"
-          aria-hidden
-        />
-      </div>
+        {/* Tilted 3D Coin Group */}
+        <g transform="translate(90 92) rotate(-26)">
+          {/* 3D Extruded Edge Thickness (shifted down-left in coin space) */}
+          <ellipse cx="-10" cy="8" rx="64" ry="70" fill="url(#cfRimSide)" />
+          <ellipse cx="-6" cy="5" rx="64" ry="70" fill="#B45309" opacity="0.5" />
+
+          {/* Main Front Rim */}
+          <ellipse
+            cx="4"
+            cy="-2"
+            rx="64"
+            ry="70"
+            fill="url(#cfOuterFace)"
+            stroke="#FEF9C3"
+            strokeWidth="2.5"
+          />
+
+          {/* Recessed Inner Groove */}
+          <ellipse
+            cx="4"
+            cy="-2"
+            rx="50"
+            ry="55"
+            fill="#78350F"
+          />
+
+          {/* Raised Inner Medallion */}
+          <ellipse
+            cx="6"
+            cy="-3"
+            rx="47"
+            ry="52"
+            fill="url(#cfInnerFace)"
+            stroke="#FEF08A"
+            strokeWidth="1.5"
+            strokeOpacity="0.65"
+          />
+
+          {/* Embossed Dollar Sign ($) */}
+          <g transform="translate(6 -3) scale(0.92 1)">
+            {/* Subtle highlight bevel */}
+            <text
+              x="1.5"
+              y="24"
+              textAnchor="middle"
+              fontFamily="Outfit, Inter, sans-serif"
+              fontWeight="900"
+              fontSize="68"
+              fill="#FEF08A"
+              opacity="0.55"
+            >
+              $
+            </text>
+            {/* Main recessed dollar emblem */}
+            <text
+              x="0"
+              y="22"
+              textAnchor="middle"
+              fontFamily="Outfit, Inter, sans-serif"
+              fontWeight="900"
+              fontSize="68"
+              fill="url(#cfDollarGrad)"
+            >
+              $
+            </text>
+          </g>
+        </g>
+      </svg>
     </motion.div>
   </div>
 );
@@ -153,7 +241,7 @@ export default function PredictorHub({
       >
         <h1 className="font-display text-2xl sm:text-4xl font-black tracking-tight text-white">
           Choose Your{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500">
+          <span className="text-yellow-400">
             Predictor
           </span>
         </h1>
@@ -161,12 +249,9 @@ export default function PredictorHub({
 
       {/* Section label like game lobby */}
       <div className="flex items-center justify-between px-0.5">
-        <div className="flex items-center gap-2">
-          <Sparkles size={15} className="text-yellow-400" />
-          <h2 className="font-display text-sm sm:text-base font-bold text-white tracking-tight">
-            Available Predictors
-          </h2>
-        </div>
+        <h2 className="font-display text-sm sm:text-base font-bold text-white tracking-tight">
+          Available Predictors
+        </h2>
         <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">
           1win · SportyBet · Betwinner
         </span>
@@ -183,31 +268,31 @@ export default function PredictorHub({
           onClick={() => onSelectPredictor('mines')}
           className="group text-left flex flex-col gap-2 active:scale-[0.98] transition-transform focus:outline-none"
         >
-          <div className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-yellow-500/35 group-hover:border-yellow-400/80 bg-gradient-to-b from-[#0f182e] via-[#0b1326] to-[#080d1a] shadow-[0_14px_34px_rgba(0,0,0,0.55)] transition-all p-3 sm:p-4 flex flex-col justify-between min-h-[245px] sm:min-h-[300px]">
-            {/* Top pill & title */}
-            <div className="relative z-10 text-center space-y-2">
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/10 backdrop-blur-sm border border-white/15 text-[9px] font-extrabold tracking-widest text-zinc-200 uppercase">
+          <div className="relative w-full h-[272px] sm:h-[328px] rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-cyan-200/35 group-hover:border-cyan-200/80 bg-[#5291a1] shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition-all px-3 pb-3 pt-0 sm:px-4 sm:pb-4 sm:pt-0 flex flex-col justify-between">
+            {/* Top ribbon tab & bold MINES CLASSIC title */}
+            <div className="relative z-10 flex flex-col items-center text-center">
+              <span className="inline-block px-3.5 sm:px-4 py-1 sm:py-1.5 rounded-b-xl bg-[#10303b] text-[9px] sm:text-[10px] font-bold tracking-widest text-white/95 uppercase shadow-sm">
                 FlipCord AI
               </span>
-              <div className="leading-[0.95]">
-                <p className="font-display text-xl sm:text-3xl font-black tracking-tight text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.65)] uppercase">
+              <div className="h-[46px] sm:h-[58px] flex flex-col items-center justify-center leading-[0.95] mt-1.5">
+                <p className="font-display text-2xl sm:text-[30px] font-black tracking-tight text-white drop-shadow-[0_2px_4px_rgba(12,42,52,0.3)] uppercase">
                   MINES
                 </p>
-                <p className="font-display text-sm sm:text-lg font-extrabold tracking-wide text-yellow-300/95 uppercase mt-0.5">
+                <p className="font-display text-lg sm:text-[24px] font-black tracking-tight text-white drop-shadow-[0_2px_4px_rgba(12,42,52,0.3)] uppercase">
                   CLASSIC
                 </p>
               </div>
             </div>
 
-            {/* Mines Tiles + Hero Glowing Star */}
+            {/* 3D Stacked Isometric Mines Tiles */}
             <MinesPosterArtwork />
 
             {/* Bottom info badge inside poster */}
             <div className="relative z-10 flex items-center justify-between gap-1 pt-1">
-              <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-black/50 border border-yellow-400/30 text-yellow-300">
+              <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-[#10303b]/85 border border-white/15 text-cyan-100">
                 1 tk / star
               </span>
-              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-yellow-400 text-black flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#10303b] text-cyan-200 border border-white/15 flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
                 <ArrowUpRight size={14} strokeWidth={2.75} />
               </span>
             </div>
@@ -234,37 +319,41 @@ export default function PredictorHub({
           onClick={() => onSelectPredictor('coinflip')}
           className="group text-left flex flex-col gap-2 active:scale-[0.98] transition-transform focus:outline-none"
         >
-          <div className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-amber-300/45 group-hover:border-yellow-300 bg-gradient-to-b from-amber-500 via-orange-500 to-amber-700 shadow-[0_14px_34px_rgba(245,158,11,0.22)] transition-all p-3 sm:p-4 flex flex-col justify-between min-h-[245px] sm:min-h-[300px]">
-            {/* Subtle vignette for contrast */}
+          <div className="relative w-full h-[272px] sm:h-[328px] rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-orange-300/40 group-hover:border-yellow-300 bg-[#ef8f35] shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition-all px-3 pb-3 pt-0 sm:px-4 sm:pb-4 sm:pt-0 flex flex-col justify-between">
+            {/* Subtle bottom perspective grid like 1win CoinFlip */}
             <div
-              className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/20 pointer-events-none"
+              className="absolute inset-x-0 bottom-0 h-28 opacity-25 pointer-events-none"
+              style={{
+                backgroundImage:
+                  'linear-gradient(rgba(255,255,255,0.55) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.55) 1px, transparent 1px)',
+                backgroundSize: '26px 26px',
+                maskImage: 'linear-gradient(to top, black 35%, transparent 100%)',
+                WebkitMaskImage: 'linear-gradient(to top, black 35%, transparent 100%)',
+              }}
               aria-hidden
             />
 
-            {/* Top pill & title */}
-            <div className="relative z-10 text-center space-y-2">
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-black/30 backdrop-blur-sm border border-white/20 text-[9px] font-extrabold tracking-widest text-white uppercase">
+            {/* Top ribbon tab & bold COINFLIP title */}
+            <div className="relative z-10 flex flex-col items-center text-center">
+              <span className="inline-block px-3.5 sm:px-4 py-1 sm:py-1.5 rounded-b-xl bg-[#8c320d] text-[9px] sm:text-[10px] font-bold tracking-widest text-white/95 uppercase shadow-sm">
                 FlipCord AI
               </span>
-              <div className="leading-[0.95]">
-                <p className="font-display text-xl sm:text-3xl font-black tracking-tight text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)] uppercase">
+              <div className="h-[46px] sm:h-[58px] flex items-center justify-center mt-1.5">
+                <p className="font-display text-2xl sm:text-[32px] font-black tracking-tight text-white drop-shadow-[0_2px_4px_rgba(120,40,8,0.3)] uppercase leading-none">
                   COINFLIP
-                </p>
-                <p className="font-display text-xs sm:text-sm font-extrabold tracking-widest text-yellow-100/90 uppercase mt-1">
-                  HEAD · TAIL
                 </p>
               </div>
             </div>
 
-            {/* 3D Gold Coin Centerpiece */}
+            {/* 3D Gold Dollar Coin Centerpiece */}
             <CoinFlipPosterArtwork />
 
             {/* Bottom info badge inside poster */}
             <div className="relative z-10 flex items-center justify-between gap-1 pt-1">
-              <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-black/45 border border-white/20 text-yellow-100">
+              <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-[#7c2d0b]/85 border border-white/15 text-amber-100">
                 1 tk / signal
               </span>
-              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-black/80 text-yellow-300 border border-yellow-300/40 flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#7c2d0b] text-yellow-300 border border-white/15 flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
                 <ArrowUpRight size={14} strokeWidth={2.75} />
               </span>
             </div>
@@ -311,7 +400,7 @@ export default function PredictorHub({
             <button
               type="button"
               onClick={onOpenTopUp}
-              className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black shadow-[0_6px_20px_rgba(234,179,8,0.28)] active:scale-[0.98] transition-transform flex items-center gap-1.5 shrink-0"
+              className="px-3.5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-black text-xs font-black active:scale-[0.98] transition-all flex items-center gap-1.5 shrink-0"
             >
               <Zap size={14} />
               <span>Top Up</span>
@@ -333,7 +422,7 @@ export default function PredictorHub({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-500 text-black text-xs font-black shadow-[0_6px_20px_rgba(234,179,8,0.28)] active:scale-[0.98] transition-transform flex items-center gap-1.5 shrink-0"
+              className="px-3.5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-black text-xs font-black active:scale-[0.98] transition-all flex items-center gap-1.5 shrink-0"
             >
               <User size={14} />
               <span>Sign In</span>
@@ -344,17 +433,15 @@ export default function PredictorHub({
 
       {/* Platform Footer */}
       <div className="pt-1 flex flex-col items-center gap-2 text-[10px] text-zinc-500 text-center">
-        <div className="flex items-center justify-center gap-1.5 font-medium">
-          <ShieldCheck size={12} className="text-emerald-400/80 shrink-0" />
-          <span>Instant Mobile Money via Moolre · For entertainment &amp; simulation only</span>
-        </div>
+        <p className="font-medium">
+          Instant Mobile Money via Moolre · For entertainment &amp; simulation only
+        </p>
         <button
           type="button"
           onClick={onOpenDisclaimer}
-          className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-400 hover:text-amber-400 underline underline-offset-2 transition-colors"
+          className="text-[10px] font-semibold text-zinc-400 hover:text-amber-400 underline underline-offset-2 transition-colors"
         >
-          <ShieldAlert size={11} className="text-amber-500/90" />
-          <span>Read Full Legal &amp; Risk Disclaimer (18+)</span>
+          Read Full Legal &amp; Risk Disclaimer (18+)
         </button>
       </div>
     </div>

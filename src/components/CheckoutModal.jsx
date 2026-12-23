@@ -409,7 +409,7 @@ const CheckoutModal = ({ isOpen, onClose, onPaymentSuccess, user }) => {
                 </div>
 
                 <p className="shrink-0 px-4 py-3 text-[10px] text-center text-zinc-500 border-t border-white/5 leading-normal">
-                  🔒 Secured by Moolre · MTN, Telecel &amp; AT Money · Non-refundable · For entertainment use only
+                  Secured by Moolre · MTN, Telecel &amp; AT Money · Non-refundable · For entertainment use only
                 </p>
               </>
             )}
