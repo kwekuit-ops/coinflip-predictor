@@ -7,8 +7,8 @@
  * - Never invents arbitrary positions when historical evidence is insufficient.
  */
 
-export const MIN_MODE_OBSERVATIONS = 30;
-export const MIN_CELL_OBSERVATIONS = 5;
+export const MIN_MODE_OBSERVATIONS = 10;
+export const MIN_CELL_OBSERVATIONS = 2;
 const WILSON_Z = 1.96; // 95% confidence interval
 
 function wilsonLowerBound(successes, trials, z = WILSON_Z) {
@@ -182,13 +182,15 @@ export function evaluatePenaltyPrediction({ gameMode, historicalRecords = [], ex
   }
 
   // Honest confidence / uncertainty tiering based on sample size & z-score
-  let confidenceAssessment = 'Moderate Statistical Signal (High Variance)';
-  if (best.trials >= 25 && best.zScore >= 1.65) {
+  let confidenceAssessment = 'Early Exploratory Signal (Small Sample)';
+  if (totalObservations >= 30 && best.trials >= 20 && best.zScore >= 1.65) {
     confidenceAssessment = 'Strong Historical Signal (p < 0.10)';
-  } else if (best.trials >= 12 && best.zScore >= 1.0) {
+  } else if (totalObservations >= 30 && best.trials >= 8 && best.zScore >= 1.0) {
     confidenceAssessment = 'Moderate Historical Signal';
+  } else if (totalObservations >= 20 && best.trials >= 5) {
+    confidenceAssessment = 'Exploratory Signal (Growing Sample)';
   } else {
-    confidenceAssessment = 'Exploratory Signal (Limited Per-Zone Sample)';
+    confidenceAssessment = 'Early Exploratory Signal (Small Sample — Log More Rounds)';
   }
 
   const rowNames = { 1: 'Top', 2: 'Middle', 3: 'Bottom' };

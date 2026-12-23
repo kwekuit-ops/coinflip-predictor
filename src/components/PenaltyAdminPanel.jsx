@@ -21,12 +21,11 @@ export default function PenaltyAdminPanel() {
   const [error, setError] = useState('');
   const [subTab, setSubTab] = useState('overview'); // 'overview' | 'uploads' | 'dataset' | 'logs'
 
-  // Single historical record form
+  // Single historical record form & 1-tap visual logger
   const [formMode, setFormMode] = useState('single_shot');
-  const [formRow, setFormRow] = useState(1);
-  const [formCol, setFormCol] = useState(3);
   const [formScored, setFormScored] = useState(true);
   const [formKick, setFormKick] = useState('');
+  const [tappingCell, setTappingCell] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Bulk CSV/JSON import text
@@ -50,23 +49,32 @@ export default function PenaltyAdminPanel() {
     load();
   }, [load]);
 
-  const handleAddRecord = async (e) => {
-    e.preventDefault();
+  const handleQuickTapCell = async (row, col) => {
+    const code = `R${row}C${col}`;
+    if (submitting) return;
+    setTappingCell(code);
     setSubmitting(true);
+    setError('');
     setBulkNotice('');
     try {
       await addPenaltyHistoricalRecord({
         game_mode: formMode,
-        grid_row: Number(formRow),
-        grid_col: Number(formCol),
+        grid_row: row,
+        grid_col: col,
         scored: formScored,
-        kick_number: formKick ? Number(formKick) : null,
+        kick_number: formMode === 'series' && formKick ? Number(formKick) : null,
+        source: 'admin_quick_tap',
       });
-      setBulkNotice('Historical record added.');
+      setBulkNotice(
+        `Logged ${formMode === 'series' ? 'Series' : 'Single Shot'} · ${code} (${
+          formScored ? 'Scored' : 'Saved/Missed'
+        }).`
+      );
       await load();
     } catch (err) {
       setError(err.message);
     } finally {
+      setTappingCell(null);
       setSubmitting(false);
     }
   };
@@ -303,65 +311,115 @@ export default function PenaltyAdminPanel() {
       {/* DATASET MANAGER */}
       {subTab === 'dataset' && (
         <div className="space-y-4">
-          {/* Quick Single Add */}
-          <form onSubmit={handleAddRecord} className="rounded-xl bg-white/[0.03] border border-white/8 p-3.5 space-y-3">
-            <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-              <Plus size={13} className="text-emerald-400" />
-              Add Historical Shot Observation
-            </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              <select
-                value={formMode}
-                onChange={(e) => setFormMode(e.target.value)}
-                className="bg-black/50 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
-              >
-                <option value="single_shot">Single Shot</option>
-                <option value="series">Series</option>
-              </select>
-              <select
-                value={formRow}
-                onChange={(e) => setFormRow(Number(e.target.value))}
-                className="bg-black/50 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
-              >
-                <option value={1}>Row 1 (Top)</option>
-                <option value={2}>Row 2 (Mid)</option>
-                <option value={3}>Row 3 (Low)</option>
-              </select>
-              <select
-                value={formCol}
-                onChange={(e) => setFormCol(Number(e.target.value))}
-                className="bg-black/50 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
-              >
-                {[1, 2, 3, 4, 5].map((c) => (
-                  <option key={c} value={c}>Col {c}</option>
-                ))}
-              </select>
-              <select
-                value={formScored ? 'scored' : 'missed'}
-                onChange={(e) => setFormScored(e.target.value === 'scored')}
-                className="bg-black/50 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
-              >
-                <option value="scored">Scored</option>
-                <option value="missed">Saved / Missed</option>
-              </select>
-              <input
-                type="number"
-                min="1"
-                max="10"
-                placeholder="Kick # (opt)"
-                value={formKick}
-                onChange={(e) => setFormKick(e.target.value)}
-                className="bg-black/50 border border-white/10 rounded-lg px-2 py-2 text-xs text-white"
-              />
+          {/* 1-Tap Visual 3×5 Goal Logger */}
+          <div className="rounded-2xl bg-white/[0.03] border border-emerald-500/25 p-3.5 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Plus size={13} className="text-emerald-400" />
+                  1-Tap Visual Goal Logger
+                </h4>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Select mode &amp; outcome, then tap any goal zone to record a real shot instantly.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono">
+                <span className="px-2 py-0.5 rounded bg-white/8 text-zinc-300">
+                  Single: <strong className="text-emerald-400">{s?.byMode?.single_shot?.historicalRecordsCount || 0}/10</strong>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-white/8 text-zinc-300">
+                  Series: <strong className="text-emerald-400">{s?.byMode?.series?.historicalRecordsCount || 0}/10</strong>
+                </span>
+              </div>
             </div>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold cursor-pointer disabled:opacity-50"
-            >
-              {submitting ? 'Saving…' : 'Save Observation'}
-            </button>
-          </form>
+
+            {/* Mode + Outcome Toggles */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="flex bg-black/50 p-1 rounded-lg border border-white/10">
+                {[
+                  { id: 'single_shot', label: 'Single Shot' },
+                  { id: 'series', label: 'Series' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setFormMode(m.id)}
+                    className={`flex-1 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      formMode === m.id ? 'bg-yellow-400 text-black' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex bg-black/50 p-1 rounded-lg border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setFormScored(true)}
+                  className={`flex-1 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                    formScored ? 'bg-emerald-500 text-black' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Scored
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormScored(false)}
+                  className={`flex-1 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                    !formScored ? 'bg-red-500 text-white' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Saved/Miss
+                </button>
+              </div>
+
+              {formMode === 'series' && (
+                <select
+                  value={formKick}
+                  onChange={(e) => setFormKick(e.target.value)}
+                  className="col-span-2 sm:col-span-1 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="">Any Kick #</option>
+                  <option value="1">Kick #1 (1.76x)</option>
+                  <option value="2">Kick #2 (3.30x)</option>
+                  <option value="3">Kick #3 (7.08x)</option>
+                  <option value="4">Kick #4 (15.17x)</option>
+                </select>
+              )}
+            </div>
+
+            {/* Interactive 3×5 Goal Grid */}
+            <div className="rounded-t-xl border-t-4 border-x-4 border-zinc-300/75 bg-[#0e131b] p-2.5 sm:p-3">
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                {[1, 2, 3].map((row) =>
+                  [1, 2, 3, 4, 5].map((col) => {
+                    const code = `R${row}C${col}`;
+                    const isBusy = tappingCell === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleQuickTapCell(row, col)}
+                        className={`aspect-square rounded-full border text-[10px] sm:text-[11px] font-mono font-bold flex flex-col items-center justify-center transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
+                          isBusy
+                            ? 'bg-emerald-500 text-black border-emerald-300'
+                            : formScored
+                            ? 'bg-black/45 hover:bg-emerald-500/20 border-white/15 hover:border-emerald-400 text-zinc-200'
+                            : 'bg-black/45 hover:bg-red-500/20 border-white/15 hover:border-red-400 text-zinc-200'
+                        }`}
+                      >
+                        {isBusy ? <Loader2 size={14} className="animate-spin" /> : code}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {bulkNotice && <p className="text-xs text-emerald-400 font-semibold">{bulkNotice}</p>}
+          </div>
 
           {/* Bulk CSV / JSON Import */}
           <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3.5 space-y-2.5">
