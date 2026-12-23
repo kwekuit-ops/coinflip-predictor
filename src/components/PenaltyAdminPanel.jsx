@@ -385,7 +385,7 @@ export default function PenaltyAdminPanel() {
                   <option value="2">Kick #2 (3.30x)</option>
                   <option value="3">Kick #3 (7.08x)</option>
                   <option value="4">Kick #4 (15.17x)</option>
-                  <option value="5">Kick #5 (32.51x)</option>
+                  <option value="5">Kick #5 (45.52x)</option>
                 </select>
               )}
             </div>

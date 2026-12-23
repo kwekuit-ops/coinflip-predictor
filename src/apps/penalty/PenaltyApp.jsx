@@ -29,7 +29,7 @@ const SERIES_MULTIPLIERS = [
   { kick: 2, mult: '3.30x' },
   { kick: 3, mult: '7.08x' },
   { kick: 4, mult: '15.17x' },
-  { kick: 5, mult: '32.51x' },
+  { kick: 5, mult: '45.52x' },
 ];
 
 function makeIdempotencyKey() {
