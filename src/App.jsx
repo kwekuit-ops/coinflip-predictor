@@ -650,37 +650,6 @@ const App = () => {
             </div>
           </button>
 
-          {/* Top Navigation (desktop inline) */}
-          <nav className="hidden sm:flex items-center gap-6" aria-label="Primary navigation">
-            {[
-              { id: 'hub', label: 'Home' },
-              { id: 'coinflip', label: 'CoinFlip' },
-              { id: 'mines', label: 'Mines' },
-              { id: 'penalty', label: 'Penalty' },
-            ].map(({ id, label }) => {
-              const active = activeView === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleNavigate(id)}
-                  className={`relative py-2 text-xs font-semibold tracking-wide transition-colors cursor-pointer ${
-                    active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <span>{label}</span>
-                  {active && (
-                    <motion.span
-                      layoutId="desktop-nav-underline"
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                      className="absolute inset-x-0 -bottom-[11px] h-[2px] rounded-full bg-yellow-400"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
           {/* Right controls */}
           <div className="flex items-center gap-1.5 shrink-0">
             {user ? (
@@ -759,36 +728,6 @@ const App = () => {
           </div>
         </div>
 
-        {/* Mobile Navigation Tabs */}
-        <nav className="sm:hidden border-t border-white/[0.06] grid grid-cols-4" aria-label="Mobile navigation">
-          {[
-            { id: 'hub', label: 'Home' },
-            { id: 'coinflip', label: 'CoinFlip' },
-            { id: 'mines', label: 'Mines' },
-            { id: 'penalty', label: 'Penalty' },
-          ].map(({ id, label }) => {
-            const active = activeView === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => handleNavigate(id)}
-                className={`relative py-2.5 text-xs font-semibold transition-colors ${
-                  active ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                <span>{label}</span>
-                {active && (
-                  <motion.span
-                    layoutId="mobile-nav-underline"
-                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    className="absolute inset-x-4 bottom-0 h-[2px] rounded-full bg-yellow-400"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
       </header>
 
       {/* Contextual Back Bar (shown whenever a predictor tab is open) */}
