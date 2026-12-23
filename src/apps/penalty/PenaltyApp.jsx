@@ -29,6 +29,7 @@ const SERIES_MULTIPLIERS = [
   { kick: 2, mult: '3.30x' },
   { kick: 3, mult: '7.08x' },
   { kick: 4, mult: '15.17x' },
+  { kick: 5, mult: '32.51x' },
 ];
 
 function makeIdempotencyKey() {
@@ -147,8 +148,8 @@ export default function PenaltyApp({
       return;
     }
 
-    // Active Series continuation (Kicks 2, 3, 4): no need to upload another screenshot
-    if (gameMode === 'series' && activeSeriesUploadId && seriesKick < 4) {
+    // Active Series continuation (Kicks 2–5): no need to upload another screenshot
+    if (gameMode === 'series' && activeSeriesUploadId && seriesKick < 5) {
       const nextKick = seriesKick + 1;
       handleContinueSeriesKick(nextKick);
       return;
@@ -196,8 +197,8 @@ export default function PenaltyApp({
       }
 
       setSeriesKick(nextKick);
-      // Once Kick 4 completes, clear activeSeriesUploadId so the next series asks for a fresh screenshot
-      if (nextKick >= 4) {
+      // Once Kick 5 completes, clear activeSeriesUploadId so the next series asks for a fresh screenshot
+      if (nextKick >= 5) {
         setActiveSeriesUploadId(null);
       }
 
@@ -316,12 +317,12 @@ export default function PenaltyApp({
 
       if (gameMode === 'series') {
         const resolvedKick =
-          res.extracted?.kick_number >= 1 && res.extracted?.kick_number <= 4
+          res.extracted?.kick_number >= 1 && res.extracted?.kick_number <= 5
             ? res.extracted.kick_number
             : seriesKick;
         setSeriesKick(resolvedKick);
-        // Keep session active for remaining kicks (2..4) without needing another upload
-        setActiveSeriesUploadId(resolvedKick < 4 ? res.prediction?.upload_id || null : null);
+        // Keep session active for remaining kicks (2..5) without needing another upload
+        setActiveSeriesUploadId(resolvedKick < 5 ? res.prediction?.upload_id || null : null);
       }
 
       if (res.charged) {
@@ -426,7 +427,7 @@ export default function PenaltyApp({
             isAnalyzing={isAnalyzing}
           />
 
-          {/* 4-Step Series Multiplier Bar (shown in Series mode, matching 1win Penalty) */}
+          {/* 5-Step Series Multiplier Bar (shown in Series mode, matching 1win Penalty) */}
           {gameMode === 'series' && (
             <div className="glass-card rounded-2xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between px-1">
@@ -435,7 +436,7 @@ export default function PenaltyApp({
                 </span>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-mono font-bold text-blue-400">
-                    Kick {seriesKick} of 4
+                    Kick {seriesKick} of 5
                   </span>
                   {activeSeriesUploadId && (
                     <button
@@ -452,7 +453,7 @@ export default function PenaltyApp({
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1">
                 {SERIES_MULTIPLIERS.map(({ kick, mult }) => {
                   const active = seriesKick === kick;
                   const passed = kick < seriesKick;
@@ -579,7 +580,7 @@ export default function PenaltyApp({
                 <>
                   <Target size={16} />
                   <span>
-                    {gameMode === 'series' && activeSeriesUploadId && seriesKick < 4
+                    {gameMode === 'series' && activeSeriesUploadId && seriesKick < 5
                       ? `PREDICT KICK ${seriesKick + 1} (1 TOKEN)`
                       : 'PREDICT NEXT SHOT (1 TOKEN)'}
                   </span>

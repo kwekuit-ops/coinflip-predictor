@@ -172,7 +172,7 @@ export default async function handler(req, res) {
         .eq('upload_id', parentUpload.id)
         .maybeSingle();
 
-      const parsedKick = Math.min(4, Math.max(2, Number(seriesKick) || 2));
+      const parsedKick = Math.min(5, Math.max(2, Number(seriesKick) || 2));
       finalStoragePath = parentUpload.storage_path;
 
       const { error: contUploadErr } = await admin.from('penalty_screenshot_uploads').insert({
