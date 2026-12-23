@@ -24,6 +24,12 @@ import {
 
 const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg']);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const SERIES_MULTIPLIERS = [
+  { kick: 1, mult: '1.76x' },
+  { kick: 2, mult: '3.30x' },
+  { kick: 3, mult: '7.08x' },
+  { kick: 4, mult: '15.17x' },
+];
 
 function makeIdempotencyKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -58,8 +64,9 @@ export default function PenaltyApp({
   // Tabs: 'predictor' | 'history'
   const [activeTab, setActiveTab] = useState('predictor');
 
-  // Game Mode: 'single_shot' | 'series'
+  // Game Mode: 'single_shot' | 'series' & active Series kick step (1..4)
   const [gameMode, setGameMode] = useState('single_shot');
+  const [seriesKick, setSeriesKick] = useState(1);
 
   // Upload Popup Modal state (triggered when user hits PREDICT)
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -230,6 +237,10 @@ export default function PenaltyApp({
         charged: Boolean(res.charged),
       });
 
+      if (res.extracted?.kick_number >= 1 && res.extracted?.kick_number <= 4) {
+        setSeriesKick(res.extracted.kick_number);
+      }
+
       if (res.charged) {
         addToast?.(
           `Target locked: ${res.prediction?.recommended_position} (1 token used)`,
@@ -331,6 +342,48 @@ export default function PenaltyApp({
             gameMode={gameMode}
             isAnalyzing={isAnalyzing}
           />
+
+          {/* 4-Step Series Multiplier Bar (shown in Series mode, matching 1win Penalty) */}
+          {gameMode === 'series' && (
+            <div className="glass-card rounded-2xl p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                  Series Progression
+                </span>
+                <span className="text-[10px] font-mono font-bold text-blue-400">
+                  Kick {seriesKick} of 4
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {SERIES_MULTIPLIERS.map(({ kick, mult }) => {
+                  const active = seriesKick === kick;
+                  const passed = kick < seriesKick;
+                  return (
+                    <button
+                      key={kick}
+                      type="button"
+                      disabled={isAnalyzing}
+                      onClick={() => setSeriesKick(kick)}
+                      className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer disabled:opacity-50 ${
+                        active
+                          ? 'bg-blue-500/15 border-blue-500 text-white shadow-[0_0_12px_rgba(59,130,246,0.25)]'
+                          : passed
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          : 'bg-black/40 border-white/8 text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                      }`}
+                    >
+                      <div className="text-[9px] font-mono uppercase opacity-75">
+                        Kick {kick}
+                      </div>
+                      <div className="font-display text-xs sm:text-sm font-black tabular-nums mt-0.5">
+                        {mult}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Controls Card: Mode Toggle + Primary PREDICT Button */}
           <div className="glass-card rounded-2xl p-4 space-y-3.5">
