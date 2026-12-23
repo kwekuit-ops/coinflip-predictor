@@ -1,10 +1,12 @@
+import crypto from 'node:crypto';
+
 /**
  * Separated Prediction Engine for PredictaCord Penalty Predictor.
  *
  * - Single Shot (`single_shot`) and Series (`series`) use independent datasets and pathways.
- * - When historical observations exist, incorporates Beta-Binomial smoothing & Wilson lower bounds.
- * - When historical records are still bootstrapping, uses a spatial probability simulation
- *   weighted away from any detected goalkeeper zone (never hardcoded to a single static cell).
+ * - Selects uniformly at random across all 14 open (non-goalkeeper) targets in the 3x5 goal
+ *   using `crypto.randomInt` so every open target has an equal chance.
+ * - Still computes Beta-Binomial / Wilson cell stats for transparency & analytics.
  */
 
 export const MIN_MODE_OBSERVATIONS = 10;
@@ -20,21 +22,17 @@ function wilsonLowerBound(successes, trials, z = WILSON_Z) {
   return Math.max(0, (center - margin) / denom);
 }
 
-// Baseline empirical spatial scoring weights for a 3x5 goal (corners & side lows score higher than center)
+// Baseline empirical spatial scoring weights for a 3x5 goal (used for cell stat display)
 const BASELINE_SPATIAL_WEIGHTS = {
   R1C1: 0.78, R1C2: 0.71, R1C3: 0.62, R1C4: 0.71, R1C5: 0.78,
   R2C1: 0.73, R2C2: 0.65, R2C3: 0.48, R2C4: 0.65, R2C5: 0.73,
   R3C1: 0.76, R3C2: 0.69, R3C3: 0.56, R3C4: 0.69, R3C5: 0.76,
 };
 
-function weightedRandomPick(candidates) {
-  const totalWeight = candidates.reduce((sum, c) => sum + Math.max(0.01, c.pickWeight), 0);
-  let r = Math.random() * totalWeight;
-  for (const c of candidates) {
-    r -= Math.max(0.01, c.pickWeight);
-    if (r <= 0) return c;
-  }
-  return candidates[0];
+function uniformRandomPick(candidates) {
+  if (!candidates.length) return null;
+  const idx = crypto.randomInt(0, candidates.length);
+  return candidates[idx];
 }
 
 export function evaluatePenaltyPrediction({ gameMode, historicalRecords = [], extractedData = {} }) {
@@ -91,17 +89,10 @@ export function evaluatePenaltyPrediction({ gameMode, historicalRecords = [], ex
     }
   }
 
-  // Filter out the exact keeper-covered cell from top recommendations unless no other cell exists
+  // Filter out the exact keeper-covered cell, then pick uniformly at random across all remaining open cells
   const nonKeeperCells = cells.filter((c) => !c.isKeeperCovered);
-  const sorted = [...nonKeeperCells].sort((a, b) => b.effectiveScore - a.effectiveScore);
-
-  // Pick from top 6 highest-scoring zones with probability proportional to their score
-  // so predictions stay grounded in high-value zones without repeating one hardcoded cell
-  const topPool = sorted.slice(0, 6).map((c) => ({
-    ...c,
-    pickWeight: Math.pow(Math.max(0.1, c.effectiveScore), 3),
-  }));
-  const chosen = weightedRandomPick(topPool);
+  const pool = nonKeeperCells.length > 0 ? nonKeeperCells : cells;
+  const chosen = uniformRandomPick(pool);
 
   const rowNames = { 1: 'Top', 2: 'Middle', 3: 'Bottom' };
   const colNames = { 1: 'Far Left', 2: 'Left', 3: 'Center', 4: 'Right', 5: 'Far Right' };
