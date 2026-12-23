@@ -6,6 +6,7 @@ import { emailToPhone } from '../utils/phone';
 
 const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = {}, onSignOut }) => {
   const [transactions, setTransactions] = useState([]);
+  const [tokenUsage, setTokenUsage] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Password change state
@@ -21,15 +22,26 @@ const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = 
     const loadTransactions = async () => {
       setLoading(true);
       try {
-        const { data, error } = await supabase
-          .from('momo_transactions')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(10);
+        const [{ data, error }, { data: usageData }] = await Promise.all([
+          supabase
+            .from('momo_transactions')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .limit(10),
+          supabase
+            .from('token_transactions')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .limit(10),
+        ]);
 
         if (error) throw error;
-        if (!cancelled) setTransactions(data || []);
+        if (!cancelled) {
+          setTransactions(data || []);
+          setTokenUsage(usageData || []);
+        }
       } catch (err) {
         console.error('Failed to load transactions:', err.message);
       } finally {
@@ -207,6 +219,34 @@ const UserProfileModal = ({ isOpen, onClose, user, credits, connectedAccounts = 
                   </div>
                 )}
               </div>
+
+              {/* Token Deduction Ledger */}
+              {tokenUsage.length > 0 && (
+                <div className="space-y-2.5">
+                  <h4 className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider pl-1">
+                    Token Usage History
+                  </h4>
+                  <div className="space-y-2">
+                    {tokenUsage.map((u) => (
+                      <div
+                        key={u.id}
+                        className="bg-white/[0.03] border border-white/5 rounded-xl p-3 flex justify-between items-center gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{u.feature_name}</p>
+                          <p className="text-[10px] text-zinc-500 truncate mt-0.5">{u.description}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-xs font-bold text-amber-400 tabular-nums">
+                            {u.amount} token
+                          </p>
+                          <p className="text-[9px] text-zinc-600 mt-0.5">{formatDate(u.created_at)}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Security / Change Password */}
               <div className="space-y-3">

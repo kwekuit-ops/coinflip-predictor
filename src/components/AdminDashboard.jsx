@@ -12,6 +12,7 @@ import {
   fetchAllSupportTickets,
   resolveSupportTicket,
 } from '../utils/supportManager';
+import PenaltyAdminPanel from './PenaltyAdminPanel';
 
 // ── Stat Card ────────────────────────────────────────────────
 const StatCard = ({ icon: Icon, label, value, color = 'blue' }) => {
@@ -382,7 +383,7 @@ const AdminDashboard = ({
       </div>
 
       {/* Tabs */}
-      <div className="shrink-0 px-4 pt-3 grid grid-cols-4 gap-1.5">
+      <div className="shrink-0 px-4 pt-3 grid grid-cols-5 gap-1.5">
         <button
           onClick={() => handleSelectTab('users')}
           className={`py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors ${
@@ -407,6 +408,16 @@ const AdminDashboard = ({
               {pendingCount}
             </span>
           )}
+        </button>
+        <button
+          onClick={() => handleSelectTab('penalty')}
+          className={`py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider rounded-xl border transition-colors ${
+            activeTab === 'penalty'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+              : 'bg-white/5 text-zinc-500 border-transparent hover:text-zinc-300'
+          }`}
+        >
+          Penalty
         </button>
         <button
           onClick={() => handleSelectTab('support')}
@@ -752,6 +763,9 @@ const AdminDashboard = ({
             </div>
           );
         })()}
+
+        {/* ── PENALTY SCREENSHOT PREDICTOR ADMIN TAB ── */}
+        {!loading && activeTab === 'penalty' && <PenaltyAdminPanel />}
 
         {/* ── SUPPORT TICKETS TAB ── */}
         {!loading && activeTab === 'support' && (

@@ -223,6 +223,66 @@ const CoinFlipPosterArtwork = () => (
   </div>
 );
 
+const PenaltyPosterArtwork = () => (
+  <div className="relative w-full h-36 sm:h-44 flex items-center justify-center overflow-visible select-none">
+    <motion.div
+      animate={{ y: [0, -4, 0] }}
+      transition={{ duration: 4.3, repeat: Infinity, ease: 'easeInOut' }}
+      className="relative group-hover:scale-105 transition-transform duration-300"
+    >
+      <svg
+        viewBox="0 0 180 180"
+        className="w-36 h-36 sm:w-44 sm:h-44 drop-shadow-[0_14px_18px_rgba(5,32,22,0.45)]"
+        aria-label="Penalty Goal & Football"
+      >
+        <defs>
+          <radialGradient id="penBallGrad" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="68%" stopColor="#E4E4E7" />
+            <stop offset="100%" stopColor="#71717A" />
+          </radialGradient>
+        </defs>
+
+        {/* Mini Goal Frame behind ball */}
+        <g opacity="0.9">
+          <path
+            d="M28 118 L36 38 L144 38 L152 118"
+            fill="none"
+            stroke="#E4E4E7"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Blue mid-net band */}
+          <rect x="35" y="68" width="110" height="22" rx="3" fill="#2563EB" opacity="0.45" />
+          {/* Highlighted target ring at top-right */}
+          <circle cx="122" cy="56" r="11" fill="#10B981" fillOpacity="0.28" stroke="#34D399" strokeWidth="2.5" />
+          <circle cx="122" cy="56" r="3.5" fill="#6EE7B7" />
+        </g>
+
+        {/* Classic 3D Football */}
+        <g transform="translate(90 116)">
+          <circle cx="0" cy="0" r="38" fill="url(#penBallGrad)" stroke="#27272A" strokeWidth="2" />
+          {/* Center pentagon */}
+          <polygon points="0,-14 13,-4 8,11 -8,11 -13,-4" fill="#18181B" />
+          {/* Outer seam panels */}
+          <polygon points="0,-38 11,-29 0,-23 -11,-29" fill="#18181B" />
+          <polygon points="34,-14 26,-4 33,8 37,-3" fill="#18181B" />
+          <polygon points="-34,-14 -26,-4 -33,8 -37,-3" fill="#18181B" />
+          <polygon points="18,33 12,21 25,20 27,27" fill="#18181B" />
+          <polygon points="-18,33 -12,21 -25,20 -27,27" fill="#18181B" />
+          {/* Connecting seam lines */}
+          <path
+            d="M0,-14 L0,-23 M13,-4 L26,-4 M-13,-4 L-26,-4 M8,11 L12,21 M-8,11 L-12,21"
+            stroke="#27272A"
+            strokeWidth="2"
+          />
+        </g>
+      </svg>
+    </motion.div>
+  </div>
+);
+
 export default function PredictorHub({
   user,
   credits,
@@ -257,8 +317,8 @@ export default function PredictorHub({
         </span>
       </div>
 
-      {/* ── TWO 1WIN-STYLE VISUAL GAME POSTER TILES (SIDE BY SIDE) ── */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-5">
+      {/* ── VISUAL GAME POSTER TILES ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
         {/* TILE 1: MINES CLASSIC */}
         <motion.button
           type="button"
@@ -364,6 +424,54 @@ export default function PredictorHub({
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
               <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
               <span>3D Coin Signal</span>
+            </div>
+            <span className="text-[10px] font-bold text-yellow-400 group-hover:underline">
+              {user ? 'Open →' : 'Sign In →'}
+            </span>
+          </div>
+        </motion.button>
+
+        {/* TILE 3: PENALTY SCREENSHOT PREDICTOR */}
+        <motion.button
+          type="button"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.14 }}
+          onClick={() => onSelectPredictor('penalty')}
+          className="group col-span-2 sm:col-span-1 text-left flex flex-col gap-2 active:scale-[0.98] transition-transform focus:outline-none"
+        >
+          <div className="relative w-full h-[272px] sm:h-[328px] rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-emerald-300/35 group-hover:border-emerald-300/80 bg-[#15573e] shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition-all px-3 pb-3 pt-0 sm:px-4 sm:pb-4 sm:pt-0 flex flex-col justify-between">
+            {/* Top ribbon tab & bold PENALTY title */}
+            <div className="relative z-10 flex flex-col items-center text-center">
+              <span className="inline-block px-3.5 sm:px-4 py-1 sm:py-1.5 rounded-b-xl bg-[#0a2e20] text-[9px] sm:text-[10px] font-bold tracking-widest text-white/95 uppercase shadow-sm">
+                FlipCord AI
+              </span>
+              <div className="h-[46px] sm:h-[58px] flex items-center justify-center mt-1.5">
+                <p className="font-display text-2xl sm:text-[32px] font-black tracking-tight text-white drop-shadow-[0_2px_4px_rgba(5,32,22,0.35)] uppercase leading-none">
+                  PENALTY
+                </p>
+              </div>
+            </div>
+
+            {/* 3D Football & Goal Grid Centerpiece */}
+            <PenaltyPosterArtwork />
+
+            {/* Bottom info badge inside poster */}
+            <div className="relative z-10 flex items-center justify-between gap-1 pt-1">
+              <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-[#0a2e20]/85 border border-white/15 text-emerald-100">
+                1 tk / scan
+              </span>
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#0a2e20] text-emerald-300 border border-white/15 flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
+                <ArrowUpRight size={14} strokeWidth={2.75} />
+              </span>
+            </div>
+          </div>
+
+          {/* Live status strip below tile */}
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+              <span>3×5 Screenshot AI</span>
             </div>
             <span className="text-[10px] font-bold text-yellow-400 group-hover:underline">
               {user ? 'Open →' : 'Sign In →'}

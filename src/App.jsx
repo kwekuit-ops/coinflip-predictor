@@ -26,6 +26,7 @@ import HelpDeskBot from './components/HelpDeskBot';
 import { emailToPhone } from './utils/phone';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const PenaltyApp = lazy(() => import('./apps/penalty/PenaltyApp'));
 import {
   getCachedMaintenanceConfig,
   fetchMaintenanceConfig,
@@ -36,7 +37,7 @@ import { supabase, isSupabaseConfigured } from './config/supabase';
 
 const getInitialView = () => {
   const hash = (window.location.hash || '').replace('#', '').toLowerCase();
-  if (hash === 'coinflip' || hash === 'mines') return hash;
+  if (hash === 'coinflip' || hash === 'mines' || hash === 'penalty') return hash;
   return 'hub';
 };
 
@@ -140,6 +141,12 @@ const App = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isCoinFlipBusy, setIsCoinFlipBusy] = useState(false);
   const [isMinesBusy, setIsMinesBusy] = useState(false);
+  const [isPenaltyBusy, setIsPenaltyBusy] = useState(false);
+  const [penaltyMounted, setPenaltyMounted] = useState(() => getInitialView() === 'penalty');
+
+  useEffect(() => {
+    if (activeView === 'penalty') setPenaltyMounted(true);
+  }, [activeView]);
 
   // Refs to avoid stale closures
   const creditsRef = useRef(credits);
@@ -374,7 +381,13 @@ const App = () => {
       if (!userRef.current) {
         pendingViewRef.current = viewId;
         addToast(
-          `Sign in to launch ${viewId === 'mines' ? 'Mines Predictor' : 'CoinFlip Predictor'}`,
+          `Sign in to launch ${
+            viewId === 'mines'
+              ? 'Mines Predictor'
+              : viewId === 'penalty'
+              ? 'Penalty Predictor'
+              : 'CoinFlip Predictor'
+          }`,
           'info',
           3000
         );
@@ -643,6 +656,7 @@ const App = () => {
               { id: 'hub', label: 'Home' },
               { id: 'coinflip', label: 'CoinFlip' },
               { id: 'mines', label: 'Mines' },
+              { id: 'penalty', label: 'Penalty' },
             ].map(({ id, label }) => {
               const active = activeView === id;
               return (
@@ -746,11 +760,12 @@ const App = () => {
         </div>
 
         {/* Mobile Navigation Tabs */}
-        <nav className="sm:hidden border-t border-white/[0.06] grid grid-cols-3" aria-label="Mobile navigation">
+        <nav className="sm:hidden border-t border-white/[0.06] grid grid-cols-4" aria-label="Mobile navigation">
           {[
             { id: 'hub', label: 'Home' },
             { id: 'coinflip', label: 'CoinFlip' },
             { id: 'mines', label: 'Mines' },
+            { id: 'penalty', label: 'Penalty' },
           ].map(({ id, label }) => {
             const active = activeView === id;
             return (
@@ -784,13 +799,15 @@ const App = () => {
             ? 'CoinFlip'
             : previousView === 'mines'
             ? 'Mines'
+            : previousView === 'penalty'
+            ? 'Penalty'
             : 'Hub';
 
         return (
           <div className="shrink-0 z-40 border-b border-white/6 bg-black/45 backdrop-blur-md">
             <div
               className={`w-full ${
-                activeView === 'mines' ? 'max-w-4xl' : 'max-w-md'
+                activeView === 'mines' || activeView === 'penalty' ? 'max-w-4xl' : 'max-w-md'
               } mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2`}
             >
               <button
@@ -804,7 +821,11 @@ const App = () => {
                 <span>Back to {previousLabel}</span>
               </button>
               <span className="text-[11px] font-semibold text-zinc-400">
-                {activeView === 'coinflip' ? 'CoinFlip Predictor' : 'Mines Predictor'}
+                {activeView === 'coinflip'
+                  ? 'CoinFlip Predictor'
+                  : activeView === 'penalty'
+                  ? 'Penalty Predictor'
+                  : 'Mines Predictor'}
               </span>
             </div>
           </div>
@@ -821,7 +842,8 @@ const App = () => {
           showProfile ||
           showDisclaimer ||
           isCoinFlipBusy ||
-          isMinesBusy
+          isMinesBusy ||
+          isPenaltyBusy
         }
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain no-scrollbar"
       >
@@ -868,6 +890,29 @@ const App = () => {
                 addToast={addToast}
               />
             </div>
+
+            {penaltyMounted && (
+              <div className={activeView === 'penalty' ? 'block' : 'hidden'}>
+                <Suspense
+                  fallback={
+                    <div className="py-20 text-center text-xs text-zinc-500">
+                      Loading Penalty Predictor…
+                    </div>
+                  }
+                >
+                  <PenaltyApp
+                    key={user.id}
+                    user={user}
+                    credits={credits}
+                    onCreditsSync={(nextCredits) => setCredits(nextCredits)}
+                    onOpenTopUp={() => setShowCheckout(true)}
+                    onOpenDisclaimer={() => setShowDisclaimer(true)}
+                    onBusyChange={setIsPenaltyBusy}
+                    addToast={addToast}
+                  />
+                </Suspense>
+              </div>
+            )}
           </>
         )}
       </PullToRefresh>
